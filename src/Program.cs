@@ -4,12 +4,12 @@ using System.Reflection;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("CMP 30HX 全功能一键解锁")]
-[assembly: AssemblyDescription("CMP 30HX (TU116) all-in-one unlock: Gen3, ReBAR, SM, NVDEC/NVENC, DP/DVI display, USB boot/rescue builder")]
+[assembly: AssemblyDescription("CMP 30HX (TU116) all-in-one unlock: Gen3, ReBAR, SM, NVDEC/NVENC, DP/DVI display, USB boot/rescue builder, 40HX/P104 conflict detection and cleanup")]
 [assembly: AssemblyProduct("CMP30HX-Unlocker-AllInOne")]
 [assembly: AssemblyCompany("CMP30HX-AllInOne contributors")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 CMP30HX-AllInOne contributors")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace Cmp30HxAllInOne
 {

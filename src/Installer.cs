@@ -418,27 +418,130 @@ namespace Cmp30HxAllInOne
         {
             if (!IsAdministrator()) throw new InvalidOperationException("需要管理员权限。");
             AppendLog(log, "========== 卸载/清理 开始 ==========");
+            List<string> failures = new List<string>();
             UefiBoot.EnablePrivilege();
-            PsUtil.UninstallTasks(log);
-            try { UefiBoot.RemoveOldBootEntries(); AppendLog(log, "已移除旧版 CMP30HX Unlock 固件启动项。"); }
-            catch (Exception ex) { AppendLog(log, "移除固件启动项失败: " + ex.Message); }
-            try { UefiBoot.ArmWindowsFallback(); AppendLog(log, "已设置下次启动回退到 Windows Boot Manager。"); }
-            catch (Exception ex) { AppendLog(log, "设置 Windows 回退失败: " + ex.Message); }
+            if (!PsUtil.UninstallTasks(log)) failures.Add("计划任务未能全部移除");
+            int bootRemoved = 0;
+            try
+            {
+                bootRemoved = UefiBoot.RemoveProjectBootEntries();
+                AppendLog(log, "已移除 CMP30HX 固件启动项 " + bootRemoved + " 个（包括旧显示启动项）并从 BootOrder 删除。");
+                if (UefiBoot.ProjectBootEntriesPresent())
+                {
+                    failures.Add("仍有 CMP30HX 固件启动项残留");
+                    AppendLog(log, "检查发现仍有 CMP30HX 固件启动项残留。");
+                }
+            }
+            catch (Exception ex)
+            {
+                failures.Add("UEFI 启动项: " + ex.Message);
+                AppendLog(log, "移除固件启动项失败: " + ex.Message);
+            }
+            try
+            {
+                UefiBoot.ArmWindowsFallback();
+                AppendLog(log, "已设置下次启动回退到 Windows Boot Manager。");
+            }
+            catch (Exception ex)
+            {
+                failures.Add("Windows 启动回退: " + ex.Message);
+                AppendLog(log, "设置 Windows 回退失败: " + ex.Message);
+            }
 
             string esp = PsUtil.MountEsp();
             if (esp != null)
             {
                 foreach (string rel in AppPaths.ManagedEspFiles)
                 {
+                    // REBAR.CFG is a 40HX tool file, not created by this project.
+                    // Leave it for the conflict scanner / 40HX uninstaller.
+                    if (rel.Equals("\\EFI\\40HX\\REBAR.CFG", StringComparison.OrdinalIgnoreCase)) continue;
                     try
                     {
                         string p = AppPaths.EspFile(esp, rel);
                         if (File.Exists(p)) { File.Delete(p); AppendLog(log, "删除 ESP 文件: " + rel); }
                     }
-                    catch (Exception ex) { AppendLog(log, "删除失败 " + rel + ": " + ex.Message); }
+                    catch (Exception ex)
+                    {
+                        failures.Add("ESP 文件 " + rel);
+                        AppendLog(log, "删除失败 " + rel + ": " + ex.Message);
+                    }
+                }
+                try
+                {
+                    string loaderLog = AppPaths.EspFile(esp, "\\loader.log");
+                    if (File.Exists(loaderLog)) { File.Delete(loaderLog); AppendLog(log, "删除 ESP 文件: \\loader.log"); }
+                }
+                catch (Exception ex)
+                {
+                    failures.Add("ESP loader.log");
+                    AppendLog(log, "删除 \\loader.log 失败: " + ex.Message);
+                }
+                try
+                {
+                    string logsDir = AppPaths.EspFile(esp, "\\EFI\\40HX\\LOGS");
+                    if (Directory.Exists(logsDir))
+                    {
+                        foreach (string logFile in Directory.GetFiles(logsDir, "L*.LOG"))
+                        {
+                            try
+                            {
+                                File.Delete(logFile);
+                                AppendLog(log, "删除共享显示日志: " + logFile.Substring(esp.TrimEnd('\\').Length));
+                            }
+                            catch (Exception ex)
+                            {
+                                failures.Add("ESP 显示日志 " + Path.GetFileName(logFile));
+                                AppendLog(log, "删除日志失败 " + logFile + ": " + ex.Message);
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failures.Add("ESP 显示日志目录");
+                    AppendLog(log, "清理显示日志失败: " + ex.Message);
+                }
+                foreach (string dirRel in new string[] { "\\EFI\\CMP30HX", "\\EFI\\30HX" })
+                {
+                    try
+                    {
+                        string d = AppPaths.EspFile(esp, dirRel);
+                        if (Directory.Exists(d))
+                        {
+                            Directory.Delete(d, true);
+                            AppendLog(log, "删除 ESP 项目目录（含旧备份）: " + dirRel);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Add("ESP 目录 " + dirRel);
+                        AppendLog(log, "删除 ESP 项目目录失败 " + dirRel + ": " + ex.Message);
+                    }
+                }
+                foreach (string dirRel in new string[] { "\\EFI\\40HX\\LOGS", "\\EFI\\40HX" })
+                {
+                    try
+                    {
+                        string d = AppPaths.EspFile(esp, dirRel);
+                        if (Directory.Exists(d) && Directory.GetFileSystemEntries(d).Length == 0)
+                        {
+                            Directory.Delete(d, false);
+                            AppendLog(log, "删除空的 ESP 目录: " + dirRel);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Add("ESP 目录 " + dirRel);
+                        AppendLog(log, "删除 ESP 目录失败 " + dirRel + ": " + ex.Message);
+                    }
                 }
             }
-            else AppendLog(log, "ESP 未挂载，跳过 ESP 清理。");
+            else
+            {
+                failures.Add("ESP 未挂载");
+                AppendLog(log, "ESP 未挂载，无法清理 ESP 文件。");
+            }
 
             SystemStatus st = GpuTools.Detect();
             if (!string.IsNullOrEmpty(st.ClassKey))
@@ -455,16 +558,103 @@ namespace Cmp30HxAllInOne
                     }
                     AppendLog(log, "已移除显示/RM 注册表 profile 与 vbios 覆盖。");
                 }
-                catch (Exception ex) { AppendLog(log, "注册表清理失败: " + ex.Message); }
+                catch (Exception ex)
+                {
+                    failures.Add("GPU 注册表 profile");
+                    AppendLog(log, "注册表清理失败: " + ex.Message);
+                }
+            }
+            else
+            {
+                failures.Add("未定位到 30HX 显卡注册表键");
+                AppendLog(log, "未定位到 30HX 显卡注册表键，未清理显示 profile。");
             }
 
-            foreach (string f in new string[] { AppPaths.Gen3Exe, AppPaths.GpuZExe, AppPaths.ConfigFile })
+            try
             {
-                try { if (File.Exists(f)) File.Delete(f); } catch { }
+                string legacy = Path.Combine(AppPaths.CommonData, "cmp-display");
+                if (Directory.Exists(legacy))
+                {
+                    Directory.Delete(legacy, true);
+                    AppendLog(log, "已删除旧版 CMP30HX 显示安装器目录: " + legacy);
+                }
             }
-            try { if (Directory.Exists(AppPaths.StagingDir)) Directory.Delete(AppPaths.StagingDir, true); } catch { }
-            AppendLog(log, "已清理本工具文件和启动项。备份/日志保留在 " + AppPaths.InstallDir);
+            catch (Exception ex)
+            {
+                failures.Add("旧版 cmp-display 目录");
+                AppendLog(log, "删除旧版 cmp-display 目录失败: " + ex.Message);
+            }
+
+            if (failures.Count > 0)
+            {
+                string failed = string.Join("；", failures.ToArray());
+                AppendLog(log, "卸载未完成，以下步骤失败: " + failed);
+                throw new InvalidOperationException("以下清理步骤失败，未执行自删除：" + failed);
+            }
+
+            try
+            {
+                StartSelfDeleteHelper();
+            }
+            catch (Exception ex)
+            {
+                AppendLog(log, "启动自删除辅助进程失败: " + ex.Message);
+                throw new InvalidOperationException("启动自删除辅助进程失败：" + ex.Message);
+            }
+            AppendLog(log, "安装目录将在程序退出后自动删除: " + AppPaths.InstallDir);
+            AppendLog(log, "本项目的任务、固件启动项、ESP 文件、注册表 profile、旧版显示目录、日志和备份均已清除。");
             AppendLog(log, "========== 卸载/清理 完成 ==========");
+            try { DeleteInstallContentsExceptCurrentExe(); } catch { }
+        }
+
+        private static void StartSelfDeleteHelper()
+        {
+            StartSelfDeleteHelperFor(Process.GetCurrentProcess().Id, AppPaths.InstallDir);
+        }
+
+        internal static void StartSelfDeleteHelperFor(int pid, string installDir)
+        {
+            string dir = installDir.Replace("'", "''");
+            string script =
+                "Wait-Process -Id " + pid.ToString() + " -ErrorAction SilentlyContinue; " +
+                "Start-Sleep -Milliseconds 600; " +
+                "for($i=0; $i -lt 120; $i++){ " +
+                "  if(-not (Test-Path -LiteralPath '" + dir + "')){ break }; " +
+                "  Remove-Item -LiteralPath '" + dir + "' -Recurse -Force -ErrorAction SilentlyContinue; " +
+                "  Start-Sleep -Milliseconds 500 " +
+                "}";
+            string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+            ProcessStartInfo psi = new ProcessStartInfo("powershell.exe",
+                "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + encoded);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WindowStyle = ProcessWindowStyle.Hidden;
+            Process p = Process.Start(psi);
+            if (p == null) throw new InvalidOperationException("无法启动自删除辅助进程。");
+        }
+
+        private static void DeleteInstallContentsExceptCurrentExe()
+        {
+            string dir = AppPaths.InstallDir;
+            if (!Directory.Exists(dir)) return;
+            string current = "";
+            try { current = Path.GetFullPath(Assembly.GetExecutingAssembly().Location); } catch { }
+            foreach (string entry in Directory.GetFileSystemEntries(dir))
+            {
+                try
+                {
+                    if (File.Exists(entry))
+                    {
+                        if (!string.Equals(Path.GetFullPath(entry), current, StringComparison.OrdinalIgnoreCase))
+                            File.Delete(entry);
+                    }
+                    else if (Directory.Exists(entry))
+                    {
+                        Directory.Delete(entry, true);
+                    }
+                }
+                catch { }
+            }
         }
     }
 }

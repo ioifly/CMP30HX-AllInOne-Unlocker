@@ -36,6 +36,7 @@ namespace Cmp30HxAllInOne
         private Button btnRefresh;
         private Button btnGpuZ;
         private Button btnUsbRescue;
+        private Button btnConflict;
         private Button btnUninstall;
         private Button btnReboot;
         private Button btnOpenLog;
@@ -157,14 +158,16 @@ namespace Cmp30HxAllInOne
             lblNote.Size = Sz(800, 30);
             featureGroup.Controls.Add(lblNote);
 
-            btnInstall = MakeButton("一键解锁并安装", 24, 404, 200, 44, ColAccent, Color.White, true);
-            btnRefresh = MakeButton("刷新状态", 232, 407, 95, 38, ColButton, ColText, false);
-            btnGpuZ = MakeButton("打开 GPU-Z", 335, 407, 100, 38, ColButton, ColText, false);
-            btnUsbRescue = MakeButton("U盘救援", 443, 407, 110, 38, ColButton, ColText, false);
-            btnUninstall = MakeButton("卸载 / 清理", 561, 407, 120, 38, ColButton, ColText, false);
-            btnReboot = MakeButton("重启电脑", 689, 407, 90, 38, ColButton, ColText, false);
-            btnOpenLog = MakeButton("打开日志", 787, 407, 80, 38, ColButton, ColText, false);
+            btnInstall = MakeButton("一键解锁并安装", 24, 404, 180, 44, ColAccent, Color.White, true);
+            btnConflict = MakeButton("冲突检测", 212, 407, 80, 38, ColButton, ColText, false);
+            btnRefresh = MakeButton("刷新状态", 298, 407, 80, 38, ColButton, ColText, false);
+            btnGpuZ = MakeButton("打开 GPU-Z", 384, 407, 95, 38, ColButton, ColText, false);
+            btnUsbRescue = MakeButton("U盘救援", 485, 407, 85, 38, ColButton, ColText, false);
+            btnUninstall = MakeButton("卸载 / 清理", 576, 407, 105, 38, ColButton, ColText, false);
+            btnReboot = MakeButton("重启电脑", 687, 407, 85, 38, ColButton, ColText, false);
+            btnOpenLog = MakeButton("打开日志", 778, 407, 80, 38, ColButton, ColText, false);
             Controls.Add(btnInstall);
+            Controls.Add(btnConflict);
             Controls.Add(btnRefresh);
             Controls.Add(btnGpuZ);
             Controls.Add(btnUsbRescue);
@@ -208,8 +211,10 @@ namespace Cmp30HxAllInOne
             toolTip.SetToolTip(chkMedia, "显示解锁的 EFI 同时解锁 NVDEC/NVENC；固定启用（点击不会取消）。");
             toolTip.SetToolTip(chkDisplay, "DP（J1）/ DVI（J5）显示输出；固定启用（点击不会取消）。");
             toolTip.SetToolTip(btnUsbRescue, "制作 U 盘启动/救援盘：格式化所选可移动 U 盘，写入解锁 EFI 链与 Windows Boot Manager 副本；不会新增固件启动项。");
+            toolTip.SetToolTip(btnConflict, "检测本机 40HX/P104 系列解锁软件的启动项、ESP、任务、服务、程序目录残留及其与本项目的冲突；可备份后清除或还原。");
 
             btnInstall.Click += delegate { OnInstall(); };
+            btnConflict.Click += delegate { OnConflictCheck(); };
             btnRefresh.Click += delegate { RefreshStatus(); };
             btnGpuZ.Click += delegate { OnOpenGpuZ(); };
             btnUsbRescue.Click += delegate { OnUsbRescue(); };
@@ -225,6 +230,7 @@ namespace Cmp30HxAllInOne
             AppendLog("请先确认已安装可用的 CMP 30HX 驱动，并关闭 Secure Boot。");
             AppendLog("不再检查 VBIOS 版本；但驱动必须提供 NvAPI_GPU_GetVbiosImage。");
             AppendLog("支持制作 U 盘启动/救援盘；制作会格式化所选 U 盘，并从主板启动菜单选择该 U 盘启动。");
+            AppendLog("支持 40HX/P104 解锁软件残留与冲突检测；清除前会自动备份，可还原上次清理。");
         }
 
         private Label MakeStatusLabel(int x, int y, int w, int h)
@@ -293,6 +299,7 @@ namespace Cmp30HxAllInOne
             if (btnInstall == null) return;
             btnInstall.Enabled = _installAllowed && !_busy && !_statusBusy;
             btnUsbRescue.Enabled = _installAllowed && !_busy && !_statusBusy;
+            btnConflict.Enabled = !_busy && !_statusBusy;
             btnRefresh.Enabled = !_busy && !_statusBusy;
             btnUninstall.Enabled = !_busy && !_statusBusy;
             btnGpuZ.Enabled = !_busy;
@@ -465,13 +472,18 @@ namespace Cmp30HxAllInOne
         private void OnUninstall()
         {
             if (_busy || _statusBusy) return;
-            string msg = "将清理本工具：\n" +
-                         "  • 移除 CMP30HX-ChainBootNext / CMP30HX-Gen3Speed 启动任务\n" +
-                         "  • 移除旧版 CMP30HX Unlock 固件启动项并从 BootOrder 删除\n" +
-                         "  • 删除 ESP 上的解锁 EFI、载荷、marker、tx.ini、chain-target\n" +
+            string msg = "将彻底清除本项目产生的文件与系统改动：\n" +
+                         "  • 删除安装目录中的全部程序、工具、配置、许可证、日志、备份及冲突清理备份\n" +
+                         "  • 移除本项目的所有计划任务（含旧版 CMP30HX 显示/Gen3 任务）\n" +
+                         "  • 移除所有 CMP30HX 固件启动项及 BootOrder 引用，下次启动回退 Windows\n" +
+                         "  • 删除 ESP 上的解锁 EFI、显示 EFI、载荷、marker、tx.ini、chain-target、\n" +
+                         "    loader.log 与共享显示日志\n" +
                          "  • 移除显示/RM 注册表 profile 与 vbios 覆盖\n" +
-                         "  • 下次启动回退 Windows Boot Manager\n\n" +
-                         "注意：这会移除当前显示、Gen3、ReBAR 等解锁；备份和日志保留在安装目录。\n\n是否继续？";
+                         "  • 删除旧版显示安装器目录 C:\\ProgramData\\cmp-display\n" +
+                         "  • 程序退出后自动删除安装目录\n\n" +
+                         "注意：不保留备份和日志；卸载完成后无法再使用“还原上次清理”。\n" +
+                         "桌面副本、下载目录副本和外置 U 盘救援盘不会自动删除。\n" +
+                         "是否继续？";
             if (MessageBox.Show(this, msg, "确认卸载 / 清理", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 return;
 
@@ -500,18 +512,33 @@ namespace Cmp30HxAllInOne
                 }
                 else
                 {
-                    AppendLog("========== 清理完成，重启后回到普通 Windows 启动 ==========");
+                    AppendLog("========== 卸载 / 清理完成，程序将退出以完成自删除 ==========");
                     lblAction.ForeColor = ColGreen;
-                    lblAction.Text = "清理完成，重启后回到 Windows 启动。";
-                    if (MessageBox.Show(this, "清理完成。是否需要重启电脑？", "CMP 30HX", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
-                    {
-                        RebootNow();
-                        return;
-                    }
+                    lblAction.Text = "卸载/清理完成，程序即将退出。";
+                    bool reboot = MessageBox.Show(this,
+                        "卸载/清理完成：\n\n" +
+                        "• 本项目的文件、启动任务、固件启动项、ESP 文件、寄存器 profile、旧版显示目录、日志和备份已清除。\n" +
+                        "• 安装目录将在程序退出后自动删除。\n" +
+                        "• 桌面副本、下载目录副本和外置 U 盘救援盘未自动删除，请按需手动处理。\n" +
+                        "• 服务/驱动和显示状态的恢复可能需要重启。\n\n现在重启电脑吗？（程序随后退出）",
+                        "CMP 30HX", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes;
+                    if (reboot) RebootNow();
+                    Close();
+                    return;
                 }
                 RefreshStatus();
             };
             bw.RunWorkerAsync();
+        }
+
+        private void OnConflictCheck()
+        {
+            if (_busy || _statusBusy) return;
+            using (ConflictDialog dlg = new ConflictDialog(LogFromWorker))
+            {
+                dlg.ShowDialog(this);
+            }
+            RefreshStatus();
         }
 
         private void OnUsbRescue()

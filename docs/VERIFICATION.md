@@ -7,6 +7,70 @@ Test environment:
 - Intel iGPU as secondary display.
     - Driver used during the tests: 32.0.16.2172 (621.72 RainCandy/CMP modified). The app does not check driver version, but runtime VBIOS extraction requires the driver to expose `NvAPI_GPU_GetVbiosImage`.
 
+## v1.3.0 conflict detection, cleanup and full uninstall (2026-12-31)
+
+Final release/installed executable: 29,235,712 B, SHA-256:
+
+```text
+487C22C365DD82BF431AF11DE07CA8A13D4B90C97E65CE4DC3BE0FCD1C4A3C6A
+```
+
+The final installed copy had the same file hash and `AssemblyVersion` `1.3.0.0`; `config.ini` recorded `version=1.3.0`. No physical CMP 40HX or P104/P102/P106 card or active 40HX/P104 unlock installation was available. The only real third-party residue found on this machine was the P104Unlock register-backup directory.
+
+### Real machine scan
+
+- Hardware: NVIDIA CMP 30HX (`10DE:2189`); no 40HX/P104/P102/P106 display devices.
+- Result: one component, `P104Unlock (P102/P104/P106)`, classified **无直接冲突** with no P104/P102/P106 hardware present. It contained `C:\ProgramData\PSeriesUnlockNative` with 5 `.state` files:
+  - `1280.state`, `2304.state`, `gen2boot-bsrcio.state`, `gen2boot-mydrivers.state`, `gen2boot-seavo.state`.
+- No 40HX boot entries, ESP files, tasks, services, program directories, Run values or registry keys were present. No P104 program directory/task/service was present beyond the state directory.
+- `cmp-display`/legacy CMP30HX display tasks are project/legacy items and were intentionally excluded from 40HX/P104 detection; the uninstall path removes them.
+- The state directory was left untouched by the uninstall tests. Its cleanup/restore path was exercised with a synthetic directory rather than deleting the real recovery data.
+- GUI result screenshot: [images/conflict.png](images/conflict.png).
+- Main UI after final v1.3.0 install (before the next reboot; EFI logs are generated only when the chain runs): [images/screenshot.png](images/screenshot.png).
+
+### Synthetic detection regression
+
+The following temporary fixtures were created and then removed:
+
+- 40HX: a firmware entry `40HX TEST CONFLICT ENTRY`, task `40HX PCIe Gen3 Bring-up`, Run value `40HXGen2-DetectTest-<guid>`, `C:\ProgramData\40HXUnlock`, and a folder containing `40HXInstaller.exe`.
+- P104Unlock: task `P104Unlock-AutoX16` plus the real `PSeriesUnlockNative` directory and a temporary folder containing `unlock-x16.ps1`, `launch-hidden.vbs` and `engine\PSeriesUnlock.exe`.
+- P104Gen2x4 / P2UNLOCK: `C:\ProgramData\P104Gen2x4` and `C:\ProgramData\P2UNLOCK` directories.
+
+`ConflictScanner.Scan()` returned 4 components: 40HX as **直接冲突**, P104Unlock as **潜在冲突**, and P104Gen2x4/P2UNLOCK as file-only residue. All temporary tasks, Run value, firmware entry, and directories were removed after the scan.
+
+### Cleanup / restore regression
+
+Tested operations, each removed and then restored via `conflict-backup` (content/hash/key/task checks):
+
+- file and recursive directory with nested content;
+- HKCU registry value;
+- SYSTEM scheduled task and a current-user task created via `schtasks /create`;
+- Windows service registration;
+- UEFI boot entry with `BootOrder`/`BootNext` snapshot (synthetic Boot0002);
+- ESP file and a synthetic 40HX `bootx64.efi.40hx.bak` fallback relationship (stored under a temporary `\EFI\ConflictTest-*` directory, not the real `\EFI\Boot\bootx64.efi`);
+- self-delete helper: an elevated child process exited, and the helper deleted the specified temporary directory.
+
+One issue found by the tests: `Register-ScheduledTask -Xml` rejects a `schtasks`-created current-user task whose exported XML contains a bare short username (`<UserId>diannao</UserId>`). `ConflictCleaner.RestoreTask` now retries with the user normalized to a SID; this passed for both SYSTEM and current-user tasks. The real 40HX task is expected to be SYSTEM; this fallback matters for P104Unlock's `schtasks /create /sc onlogon` task.
+
+### Full uninstall regression
+
+1. A first full uninstall run from the release executable removed the installation directory, tasks, ESP files, GPU profile/`vbios` and `cmp-display`, and self-deleted. However, the post-check found one `CMP30HX Unlock` firmware entry still present and an old `\EFI\CMP30HX\CMP30HX.EFI.bak` file left in the project directory.
+2. `RemoveProjectBootEntries` was changed to use raw-NVRAM scans with retries and post-verification; uninstall now verifies that no `CMP30HX` firmware entry remains and deletes the entire `\EFI\CMP30HX` and `\EFI\30HX` directories (including old `.bak` files).
+3. After reinstalling v1.3.0, a second instrumented uninstall removed 1 `CMP30HX` firmware entry, the two project tasks, all ESP project files/directories, GPU display profile/`vbios`, `C:\ProgramData\cmp-display`, and the installation directory; `RemoveProjectBootEntries`/`ProjectBootEntriesPresent` and the UI-independent self-delete helper passed. `PSeriesUnlockNative` remained present.
+4. The final release build was reinstalled. The final state (2026-12-31 01:01) was:
+   - installed exe 29,235,712 B, SHA-256 `487C22C365DD82BF431AF11DE07CA8A13D4B90C97E65CE4DC3BE0FCD1C4A3C6A`, version 1.3.0;
+   - tasks `CMP30HX-ChainBootNext` and `CMP30HX-Gen3Speed` Ready; no legacy `CMP30HX-DisplayBootNext`/`CMP30HX-PCIe-Speed` tasks;
+   - raw NVRAM Boot entries: `Boot0000` Windows Boot Manager and `Boot0001` CMP30HX Unlock; `BootOrder=Boot0001,Boot0000`; `BootNext=Boot0001`;
+   - ESP: `\EFI\CMP30HX\CMP30HX.EFI`, `\EFI\30HX\BOOTX64.EFI`, markers, `tx.ini`, `chain-target.txt`, payload files and `\EFI\40HX\LOGS` present; no `\loader.log` until the next chain boot (the installer creates the chain but does not generate runtime logs until reboot);
+   - GPU class key `0001`: `vbios`, `EnableGpuFirmware`, `RmDisableGspLoad`, `RMPcieLinkSpeed` present; `cmp-display` present because the installed `Gen3Set.exe --status` recreates its hard-coded log file during normal status refreshes.
+5. Repeated test installs produced a second `CMP30HX Unlock` boot entry in the test environment. Raw NVRAM inspection was used to remove the duplicate (`Boot0002`) and restore `BootOrder=Boot0001,Boot0000`; the final state above has one project entry. No unknown task references to the project executables were found.
+
+### Not covered
+
+- No reboot occurred after the final v1.3.0 reinstall, so the final display/Gen3 boot chain was not revalidated end-to-end; the install/boot chain code is unchanged from the previously reboot-verified v1.1.1.
+- No physical 40HX/P104 hardware was available; no active 40HX or P104 unlock software could be cleaned for real. The real P104Unlock state backup was not deleted.
+- The 40HX `bootx64.efi` real fallback was not modified; only the synthetic ESP fallback test and code validation were performed.
+
 ## v1.1.1 real stock VBIOS path (2026-12-30)
 
 After the v1.1.0 install, the system was rebooted without an active display profile/`vbios` override. NVAPI returned the stock running-image chain:

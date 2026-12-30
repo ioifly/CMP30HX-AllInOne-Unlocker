@@ -38,7 +38,7 @@ firmware BootNext
 - Uses the NVIDIA RM escape interface (`\\.\NvAdminDevice`) to request PCIe Gen3 after the driver is ready.
 - Verified via `LastTaskResult=0` and RM status in tests.
 
-## Installer sequence (v1.1.1; unchanged in v1.2.0)
+## Installer sequence (v1.1.1 logic; unchanged in v1.2.0/v1.3.0)
 
 1. Validate admin rights, CMP 30HX (`10DE:2189`) display class key, Secure Boot off, and the display driver.
 2. Extract embedded assets (legacy EFI/payloads, display EFI template, tools, licenses) to a staging directory.
@@ -86,6 +86,52 @@ The display EFI's `handoff.rs` prefers `\EFI\Microsoft\Boot\bootmgfw.efi` on its
 
 The builder writes no UEFI Boot variables (`BootXXXX`, `BootOrder`, `BootNext`) and does not mount or modify the internal ESP. It does not write the Windows registry VBIOS override or the Windows startup tasks; those remain part of the existing internal installation. A Windows system partition that cannot boot cannot be repaired by this USB; the USB only provides a boot chain into an otherwise available Windows installation.
 
+## Conflict detection, cleanup and restore (v1.3.0)
+
+### Detector
+
+`src/ConflictScanner.cs` performs a read-only scan and returns `ConflictComponent` objects:
+
+- UEFI boot entries are read through `UefiBoot.ReadEntries`; descriptions are filtered for `40HX`, `CMP40`, `P104`, `P102`, `P106`, `P2UNLOCK` and `PSeries*`.
+- The ESP is mounted and checked for the known 40HX files (`\EFI\40HX\40HXUNLK.EFI`, `REBAR.CFG`, `GEN3.CFG`, `DEVID.CFG`, `DISPLAY.CFG`, logs, `\40hx_log.txt`, `\EFI\Boot\bootx64.efi.40hx.bak`) and generic 40HX/P104 name matches. The project's own `\EFI\CMP30HX`/`\EFI\30HX` and `\EFI\Microsoft` paths are skipped, as are ordinary display logs unless a 40HX EFI/fallback file is present.
+- Scheduled tasks are enumerated via PowerShell `Get-ScheduledTask`; current-project tasks are excluded by exact name. Known 40HX names and P104 task names/actions are classified; unknown P104 matches fall into a generic component.
+- Services are enumerated from the service registry, including driver-type services. Run keys, known ProgramData directories, `HKLM\SOFTWARE\40HXUnlock`, marker-based program directories and running known processes are also inspected.
+- Hardware lineage is read from the display class keys (NVIDIA device IDs `1F0B/1F06/1F07` for 40HX; `1B87/1BC7/1B07/1C07/1C09` for P104/P102/P106) and reported in the GUI.
+
+Each artifact records whether it is a direct conflict (shared ESP/boot resources) or potential conflict (startup tasks/services). Component-level rules:
+
+- 40HX: direct with shared `\EFI\40HX` files or a 40HX firmware entry; potential with only tasks/services/fallback; no direct conflict for program/data files.
+- P104: direct only with overlapping UEFI boot entries/ESP files; potential with startup tasks/services/drivers; no direct conflict for program/data files.
+- Default GUI selection is limited to direct-conflict components.
+
+### Backup and cleanup
+
+`src/ConflictCleaner.cs` executes component-level operations. Each operation is backed up under `C:\ProgramData\CMP30HX-Unlocker\conflict-backup\<timestamp>\` before removal:
+
+- `file`/`dir`: copy the original file or directory tree (ESP files are stored as ESP-relative paths).
+- `task`: `Export-ScheduledTask` XML.
+- `service`/`regkey`: `reg export` of the registry key.
+- `regvalue`: type, value and a serialized value copy.
+- `boot`: raw `BootXXXX` bytes and a `BootOrder`/`BootNext` snapshot.
+
+The 40HX default fallback is handled separately: `bootx64.efi.40hx.bak` must be non-empty and must not itself contain the 40HX transaction markers; the current `bootx64.efi` must equal that backup or the installed 40HX EFI before it is restored/replaced. If another program has modified `bootx64.efi`, the cleaner skips the operation rather than overwriting it.
+
+`conflict-backup\manifest.txt` records base64-encoded operations. `Restore` restores files/directories, imports service/registry keys, restores registry values, re-registers tasks (with a SID-normalization fallback for `schtasks`-created current-user tasks whose XML contains a bare short username), writes `BootXXXX`, and restores `BootOrder`/`BootNext`. Restored services are registered but not automatically started; a reboot may be required. Backups are local to the machine and are deleted by the project uninstaller.
+
+### Full uninstall (v1.3.0)
+
+`Installer.Uninstall` now clears the project rather than retaining backups:
+
+1. Remove the four project/legacy tasks (`CMP30HX-ChainBootNext`, `CMP30HX-Gen3Speed`, `CMP30HX-DisplayBootNext`, `CMP30HX-PCIe-Speed`) and verify they are gone.
+2. Remove all firmware entries whose raw data contains `CMP30HX`, update `BootOrder`, repeat to handle read/write races, and verify no project entry remains. `BootNext` is then set to Windows.
+3. Delete managed ESP files, `loader.log`, shared display logs `L*.LOG`, and the project directories `\EFI\CMP30HX` and `\EFI\30HX` (including old `.bak` files). `\EFI\40HX\REBAR.CFG` is deliberately left for the 40HX tool/conflict detector.
+4. Remove the GPU display/RM registry values and `vbios`.
+5. Delete the legacy `C:\ProgramData\cmp-display` directory (the installed `Gen3Set.exe --status` can recreate it while installed; it is removed after the project tasks are gone).
+6. Start a detached PowerShell helper that waits for the uninstalling process to exit, then deletes `C:\ProgramData\CMP30HX-Unlocker`; the UI then exits. The helper is the only remaining process at that point and cannot delete the exe while it is mapped.
+7. Remove as much of the installation directory as possible in-process; the helper handles the remaining running executable/directories after exit.
+
+The full uninstall intentionally does not delete P104Unlock state, 40HX files in `\EFI\40HX` (other than logs), GPU-level third-party profiles, or distribution copies on the desktop/USB drives. Failures before self-delete are collected and surfaced; the UI exits only after a successful complete cleanup.
+
 ## VBIOS handling
 
 - `NvAPI_GPU_GetVbiosImage` returns the VBIOS image the driver is currently using:
@@ -118,6 +164,7 @@ See [VERIFICATION.md](VERIFICATION.md).
 - Reading the on-GPU image via NvAPI returns the running image, not the SPI flash backup.
 - If the driver does not expose `NvAPI_GPU_GetVbiosImage`, automatic extraction fails.
 - Boot guard relies on display EFI logs; no separate watchdog service.
-- The uninstall path removes this tool but does not restore the previous old-unlocker/display configuration (backups are retained).
+- v1.3.0 uninstall removes the project/legacy tasks, ESP files, firmware entries, GPU profile values and old display installer directory; it does not restore pre-install third-party state or delete distribution copies outside the installation directory. Backups/logs are no longer retained.
+- Conflict detection covers known/common 40HX/P104 remnants and common program search roots only; it is not a comprehensive forensic scanner. 40HX GPU-level display/power registry profile and P104Unlock `.state` recovery data are handled cautiously and documented in the README.
 - The v1.2.0 USB builder requires a mounted removable volume with a drive letter, Windows `Format-Volume` FAT32 support, and `bcdboot`. It has been exercised on a temporary VHD but not yet on a physical USB drive or an actual USB UEFI boot.
 - The USB builder does not add firmware boot entries, so starting from the USB depends on the motherboard's firmware boot menu/enumeration of the device.

@@ -32,7 +32,7 @@ The included binary assets are required for the one-click deployment:
 - `assets/tools/GPU-Z.exe` — unmodified TechPowerUp GPU-Z from the legacy bundle.
 - `assets/app.ico` — icon from the legacy package.
 
-There is **no** bundled `display-override.rom` in v1.1.x/v1.2.x. The display override is generated during installation or USB rescue-disk creation from the VBIOS image read via NvAPI. The display-patch algorithm and constants live in `src/VbiosTools.cs`; its provenance is the GPL-2.0 display project listed above.
+There is **no** bundled `display-override.rom` in v1.1.x–v1.3.x. The display override is generated during installation or USB rescue-disk creation from the VBIOS image read via NvAPI. The display-patch algorithm and constants live in `src/VbiosTools.cs`; its provenance is the GPL-2.0 display project listed above.
 
 ## Runtime requirements for VBIOS extraction
 
@@ -49,6 +49,16 @@ After building, an administrator can run:
 ```
 
 This extracts the embedded display EFI template, reads the current VBIOS via NvAPI, rebuilds the display override, extracts FWSEC, patches the EFI in memory, and writes a report. It does not write ESP or the registry. An optional third argument selects an on-disk VBIOS image instead of NVAPI.
+
+## Conflict detection, cleanup and uninstall (v1.3.0)
+
+The `冲突检测` GUI button is compiled from `src/ConflictDialog.cs`, `src/ConflictScanner.cs`, `src/ConflictCleaner.cs` and `src/ConflictModels.cs`. There are no new binary assets or build dependencies:
+
+- detection uses `UefiBoot` for firmware variables, `AppPaths` + the mounted ESP for ESP files, the Windows registry for services/run values/GPU hardware, PowerShell `Get-ScheduledTask` for scheduled tasks, and bounded directory/process scans;
+- cleanup operations use `sc.exe`, PowerShell task cmdlets, `reg.exe`, direct file operations and `UefiBoot` writes;
+- backups are written under `C:\ProgramData\CMP30HX-Unlocker\conflict-backup\` with a text manifest and copied files/registry exports/task XML/NVRAM snapshots.
+
+The full uninstall path is in `Installer.Uninstall`. It removes all tasks, ESP project files/directories, firmware entries, GPU profile values, the legacy `C:\ProgramData\cmp-display` directory and backups, then starts a detached PowerShell helper to self-delete the installation directory after process exit. Tests for these features used synthetic files, registry values, scheduled tasks, services, firmware entries and an ESP test directory; see [VERIFICATION.md](VERIFICATION.md).
 
 ## USB boot/rescue builder
 

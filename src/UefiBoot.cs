@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace Cmp30HxAllInOne
 {
@@ -345,6 +346,73 @@ namespace Cmp30HxAllInOne
             byte[] bn = ReadVar("BootNext");
             if (bn != null && bn.Length == 2 && slots.Contains(BitConverter.ToUInt16(bn, 0)))
                 ClearBootNext();
+        }
+
+        public static bool ProjectBootEntriesPresent()
+        {
+            for (int i = 0; i < 0x100; i++)
+            {
+                byte[] raw = null;
+                try { raw = ReadVar("Boot" + i.ToString("X4")); }
+                catch { continue; }
+                if (raw != null && RawContainsProjectMarker(raw)) return true;
+            }
+            return false;
+        }
+
+        public static int RemoveProjectBootEntries()
+        {
+            int removed = 0;
+            for (int pass = 0; pass < 4; pass++)
+            {
+                List<int> slots = new List<int>();
+                for (int i = 0; i < 0x100; i++)
+                {
+                    byte[] raw = null;
+                    try { raw = ReadVar("Boot" + i.ToString("X4")); }
+                    catch { continue; }
+                    if (raw != null && RawContainsProjectMarker(raw)) slots.Add(i);
+                }
+                if (slots.Count == 0)
+                {
+                    if (pass > 0) break;
+                    Thread.Sleep(150);
+                    continue;
+                }
+                int[] order = ReadBootOrder();
+                var kept = new List<int>();
+                foreach (int s in order) if (!slots.Contains(s)) kept.Add(s);
+                WriteBootOrder(kept.ToArray());
+                foreach (int s in slots)
+                {
+                    DeleteVar("Boot" + s.ToString("X4"));
+                    removed++;
+                }
+                byte[] bn = ReadVar("BootNext");
+                if (bn != null && bn.Length == 2 && slots.Contains(BitConverter.ToUInt16(bn, 0)))
+                    ClearBootNext();
+                Thread.Sleep(150);
+            }
+            return removed;
+        }
+
+        private static bool RawContainsProjectMarker(byte[] raw)
+        {
+            if (raw == null || raw.Length < 2) return false;
+            try
+            {
+                int even = raw.Length & ~1;
+                string text = Encoding.Unicode.GetString(raw, 0, even);
+                if (text.IndexOf("CMP30HX", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            catch { }
+            try
+            {
+                string text = Encoding.ASCII.GetString(raw);
+                if (text.IndexOf("CMP30HX", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            catch { }
+            return false;
         }
     }
 }

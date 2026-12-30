@@ -48,7 +48,7 @@ namespace Cmp30HxAllInOne
 
         public static ProcResult RunPS(string script, int timeoutMs)
         {
-            string prefix = "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false); ";
+            string prefix = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false); ";
             string full = prefix + "\r\n" + (script ?? "");
             string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(full));
             string ps = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0\\powershell.exe");
@@ -131,19 +131,25 @@ namespace Cmp30HxAllInOne
             if (r.ExitCode != 0) throw new InvalidOperationException("Failed to register scheduled tasks: " + r.StdErr);
         }
 
-        public static void UninstallTasks(Action<string> log)
+        public static bool UninstallTasks(Action<string> log)
         {
             string script =
-                "foreach($n in @(" + Q(AppPaths.ChainBootTask) + "," + Q(AppPaths.Gen3Task) + ")){ " +
+                "foreach($n in @(" + Q(AppPaths.ChainBootTask) + "," + Q(AppPaths.Gen3Task) + "," +
+                Q(AppPaths.DisplayBootTask) + "," + Q(AppPaths.OldPcieTask) + ")){ " +
                 "  $t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue; " +
                 "  if($t){ Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue; Write-Output ('removed ' + $n) } " +
-                "}; Write-Output 'tasks removed'";
+                "}; Start-Sleep -Milliseconds 300; " +
+                "$left = @(); foreach($n in @(" + Q(AppPaths.ChainBootTask) + "," + Q(AppPaths.Gen3Task) + "," +
+                Q(AppPaths.DisplayBootTask) + "," + Q(AppPaths.OldPcieTask) + ")){ " +
+                "  if(Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue){ $left += $n } }; " +
+                "if($left.Count -gt 0){ Write-Output ('still present: ' + ($left -join ',')); exit 1 }; Write-Output 'tasks removed'";
             var r = RunPS(script, 60000);
             if (log != null)
             {
                 log("移除计划任务: exit=" + r.ExitCode + " " + r.StdOut.Trim().Replace("\r", " ").Replace("\n", " "));
                 if (!string.IsNullOrEmpty(r.StdErr)) log("PS stderr: " + r.StdErr.Trim());
             }
+            return r.ExitCode == 0;
         }
 
         public static ProcResult ExportTask(string name)

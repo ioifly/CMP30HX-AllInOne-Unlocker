@@ -92,6 +92,17 @@
 
 这些 GPL-3.0 项目与本项目 GPL-2.0 原创代码不链接、不混合同一文件；本项目只按公开接口调用 NVIDIA 驱动。若未来需要复制这些项目的代码，必须先单独处理许可证兼容性。
 
+## 13. 40HX / P104 解锁工具检测兼容性参考（不随仓库分发）
+
+v1.3.0 的冲突检测为了识别本机残留，参考了下列公开项目的任务名、安装路径、文件名和部分注册表/ESP 布局。本项目**没有复制这些项目的代码，也没有在仓库或发布包中再分发它们的二进制**；检测只做互操作性识别，并不代表这些项目的完整安装状态。相关名称和布局可能随上游版本变化。
+
+- [Cyridd/cmpunlocker](https://github.com/Cyridd/cmpunlocker) — Windows 40HX 工具（`40HXInstaller.exe`、`40HX PCIe Gen2 Bring-up`/Gen3 任务、`\EFI\40HX` 文件、`\EFI\Boot\bootx64.efi.40hx.bak` 等）。该项目为 MIT，源码副本见第 4 节；其前身/历史上 PZH1gdmu 命名的 40HX 工具也使用同类文件名和任务特征。
+- [luandapipi91/P104Unlock](https://github.com/luandapipi91/P104Unlock) — `P104Unlock-AutoX16` 任务、`C:\ProgramData\PSeriesUnlockNative` 状态备份、`unlock-x16.ps1`/`launch-hidden.vbs`/`engine\PSeriesUnlock.exe` 标记。截至本版本，GitHub 未显示 LICENSE 文件。
+- [skbskhud/p104-unlock-v3](https://github.com/skbskhud/p104-unlock-v3) 与 [kagenouReal/p104-unlock-v3](https://github.com/kagenouReal/p104-unlock-v3) — `P104 PCIe Gen2x4 Bring-up` 任务、`P104Gen2x4*` 服务和 ProgramData/Program Files 布局。截至本版本，GitHub 未显示 LICENSE 文件。
+- [kagenouReal/P2UNLOCK](https://github.com/kagenouReal/P2UNLOCK) — `P2UNLOCK` 服务及 ProgramData/Program Files 布局；**MIT**。
+
+这些引用不改变上述组件的许可归属；如需复制其代码或再分发其二进制，请先分别取得/遵守上游许可并更新本项目声明。
+
 ## 11. 运行时环境
 
 - 编译：Microsoft .NET Framework 4.x `csc.exe`（Windows 自带）。
