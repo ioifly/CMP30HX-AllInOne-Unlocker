@@ -2,7 +2,7 @@
 
 面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署。
 
-**v1.1.0 起不再检查、也不使用固定的 VBIOS 版本/覆盖文件**：安装时通过 `NvAPI_GPU_GetVbiosImage` 从当前显卡提取正在运行的 VBIOS 镜像，用该镜像重建显示 VBIOS 覆盖，并从同一镜像提取 FWSEC 写入显示 EFI。整个过程不刷写 SPI/VBIOS、不写 OTP。
+**v1.1.0 起不再检查、也不使用固定的 VBIOS 版本/覆盖文件**：安装时通过 `NvAPI_GPU_GetVbiosImage` 从当前显卡提取正在运行的 VBIOS 镜像，用该镜像重建显示 VBIOS 覆盖，并从同一镜像提取 FWSEC 写入显示 EFI。原厂运行镜像链可能比完整 Option ROM 少末尾 0xFF 填充（本机实测 326,656 B）；v1.1.1 会自动补齐到 327,168 B。整个过程不刷写 SPI/VBIOS、不写 OTP。
 
 仓库：<https://github.com/ioifly/CMP30HX-AllInOne-Unlocker>  
 发布页：<https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/releases>
@@ -13,9 +13,13 @@
 
 ## 当前版本
 
-- 版本：**v1.1.0**
+- 版本：**v1.1.1**
 - 单文件：`CMP30HX-Unlocker-AllInOne.exe`
 - 图形界面：中文 WinForms（Windows 自带 .NET Framework 4.x / PowerShell）
+- v1.1.1 变更：
+  - 修复 v1.1.0 在原厂 VBIOS 运行镜像链为 326,656 B 时中止的问题；
+  - 接受 0x4E000–0x4FE00 B 的 30HX Option ROM 运行镜像链，末尾缺失的 0xFF 填充自动补齐到 327,168 B；
+  - 在本机真实原厂 VBIOS 提取路径上验证并重新安装。
 - v1.1.0 变更：
   - **移除了 VBIOS 版本检查与固定显示覆盖文件**；
   - 安装时通过 NVAPI 从当前显卡提取 VBIOS 镜像，动态生成显示覆盖；
@@ -23,7 +27,7 @@
   - 不再要求用户提供 VBIOS 文件（但驱动必须提供 `NvAPI_GPU_GetVbiosImage`）；
   - 仍不检查驱动版本。
 - v1.0.1 变更：解除驱动版本限制。
-- 已在本机完成 v1.0.0/v1.0.1 引导链的实际重启验证；v1.1.0 在本机完成 VBIOS 提取/重建自检和实际安装，但未再次重启。
+- 已在本机完成 v1.0.0/v1.0.1 引导链的实际重启验证；v1.1.0/v1.1.1 在本机完成 VBIOS 提取/重建自检和实际安装。v1.1.1 的重新部署后仍需一次重启应用新覆盖。
 
 ## 功能
 
@@ -46,13 +50,20 @@
 - 显示 EFI 日志：`sms=24`、`display=ready`；
 - 旧解锁 EFI 日志显示 24SM/TPC、NVDEC/NVENC、Gen3 已执行。
 
+**2026-12-30 v1.1.1 真实原厂 VBIOS 路径验证**：
+
+- 卸载旧覆盖并重启到原厂状态后，NVAPI 返回运行镜像链 326,656 B，SHA-256 `3ac7eb34…`；
+- v1.1.0 曾因长度不在允许范围而中止；v1.1.1 自动补齐末尾 512 B 的 0xFF，补齐后为 327,168 B，SHA-256 `107fab88…`（与 30HX 90.16.58.00.21 原厂 Option ROM 哈希一致）；
+- 按其重建显示覆盖，输出 SHA-256 `585ecb87…`；PADCTL 待改站点=25；
+- 提取 FWSEC（40,432 B，SHA-256 `f63a4c7b…`），元数据与显示 EFI 匹配；
+- v1.1.1 自检和静默安装均成功；`config.ini` 记录 `vbios_base_sha256=107fab88…`、`vbios_override_sha256=585ecb87…`；
+- 任务与显示/RM 注册表 profile 已恢复，下一次重启应用覆盖；本机未自动重启。
+
 **2026-12-30 v1.1.0 动态 VBIOS 验证**：
 
-- 通过 NVAPI 提取当前卡运行中的 VBIOS：327,168 B，SHA-256 `585ecb87…`（当前机器上已包含旧版显示覆盖）；
-- 在内存中按其重建显示覆盖，输出 SHA-256 一致；
-- 提取 FWSEC（40,432 B，SHA-256 `f63a4c7b…`），元数据与显示 EFI 匹配；显示 EFI FWSEC 无需修改；
+- 通过 NVAPI 提取当时运行中的旧覆盖镜像：327,168 B，SHA-256 `585ecb87…`；重建结果哈希一致；FWSEC 提取与显示 EFI 补丁通过；
 - 使用一份回退到补丁前状态（含 25 个待处理 PADCTL 站点）的 stock-like 镜像进行自检，重建结果仍为 `585ecb87…`；
-- v1.1.0 静默安装成功，重建产物已备份，计划任务已注册；本版本未再次重启。
+- v1.1.0 静默安装成功，重建产物已备份，计划任务已注册。
 
 详细记录见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
 
@@ -61,7 +72,7 @@
 1. Windows 10/11 x64，UEFI 启动。
 2. **Secure Boot 必须关闭**（旧版解锁 EFI 和显示 EFI 未做受信签名）。
 3. 已安装可用的 CMP 30HX 驱动；**不检查/限制驱动版本**，但驱动必须提供 `NvAPI_GPU_GetVbiosImage` 接口（本机 621.72 验证）。本工具不安装或修改驱动。
-4. **不要求固定的 VBIOS 版本**。安装器会读取当前运行中的 VBIOS 镜像；该镜像需符合本补丁的 30HX TU116 布局（327,168 B Option ROM，或 1,047,040 B 完整 dump），FWSEC 需为 40,432 B 且元数据与显示 EFI 兼容。当前仅 ASUS CMP 30HX `90.16.58.00.21` 经过实机验证；其他 30HX VBIOS 版本属于实验性支持，布局/FWSEC 不匹配时会在写入系统前中止。
+4. **不要求固定的 VBIOS 版本**。安装器会读取当前运行中的 VBIOS 镜像；该镜像需符合本补丁的 30HX TU116 布局（0x4E000–0x4FE00 B 的运行镜像链，缺失的末尾 0xFF 填充会自动补齐为 327,168 B；也支持 1,047,040 B 完整 dump），FWSEC 需为 40,432 B 且元数据与显示 EFI 兼容。当前仅 ASUS CMP 30HX `90.16.58.00.21` 经过实机验证；其他 30HX VBIOS 版本属于实验性支持，布局/FWSEC 不匹配时会在写入系统前中止。
 5. **建议先接 Intel 核显/第二显示输出**作为救援显示。
 6. 当前仅验证了单张 ASUS CMP 30HX + 单 DP 输出 + Intel 副屏；DVI 输出和双 30HX 未在本项目完整验证。
 
@@ -71,6 +82,7 @@
 
 - 本项目**不刷写显卡 VBIOS/SPI**，也不写 OTP。
 - 安装时调用 `NvAPI_GPU_GetVbiosImage` 读取当前显卡**正在运行的 VBIOS 镜像**。该接口返回驱动当前使用的镜像；如果卡上已加载过别的 `vbios` 注册表覆盖，读到的就是那个覆盖，而不是 SPI 里的原厂 VBIOS。
+- NVAPI 返回的原厂运行镜像链可能不含 Option ROM 末尾的 0xFF 填充；v1.1.1 会在保留原数据的前提下补齐到 327,168 B（本机原厂 326,656 B 镜像补齐后正好得到已知的 `107fab88…` 原厂 Option ROM 哈希）。
 - 工具用这份镜像做两件事：
   1. 按仓库内嵌的 30HX 显示补丁（GPL-2.0 来源）重建 327,168 B 的显示覆盖 ROM；
   2. 从同一镜像提取 40,432 B 的 FWSEC，并替换显示 EFI 模板中的基准 FWSEC。
@@ -187,6 +199,7 @@ C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe --vbios-selftest C:\Temp\cm
 - 开核、视频编解码、DP/DVI 显示输出当前由显示解锁 EFI 固定启用；取消固定需要重新编译显示 EFI（见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
 - Secure Boot 必须关闭；本版本没有内置 Secure Boot 自签名助手。
 - 不再限制 VBIOS 版本号，但显示补丁针对 30HX TU116 Option ROM 布局；目前仅 `90.16.58.00.21` 经实机验证。其他版本/板型可能因 PADCTL/表偏移/FWSEC 元数据不匹配而中止。
+- 原厂 NVAPI 运行镜像链长度可能短于 327,168 B（本机为 326,656 B）；v1.1.1 会自动补齐末尾 0xFF 填充，但仍要求镜像至少覆盖补丁和校验块（≥0x4E000 B）。
 - 驱动必须提供 `NvAPI_GPU_GetVbiosImage`；驱动版本限制已移除，但缺少该接口的旧驱动无法自动提取 VBIOS。
 - 自动读取的是“正在运行”的 VBIOS 镜像；若卡上已有覆盖，读到的是覆盖而不是原厂 SPI 镜像。
 - DVI 输出、双 30HX、其他主板/BIOS 组合未完整验证。
@@ -263,10 +276,11 @@ build.ps1 / app.manifest     构建脚本与管理员清单
 
 ## English summary
 
-An experimental, single-file Windows GUI that integrates volatile (no SPI flash, no OTP write) UEFI/fuse-shadow unlocks for the ASUS/NVIDIA CMP 30HX (`10DE:2189`): PCIe Gen3, 8 GiB ReBAR, 24 SM, NVDEC/NVENC and DP/DVI display output. Starting with v1.1.0, the installer no longer requires VBIOS `90.16.58.00.21`: it reads the **currently running VBIOS image** through `NvAPI_GPU_GetVbiosImage`, rebuilds the display override from that image, extracts FWSEC from the same image and patches the display EFI's FWSEC before writing anything. No VBIOS/SPI flashing is performed. The legacy boot chain remains: legacy CMP30HX Unlocker EFI → display unlock EFI → Windows, with a SYSTEM BootNext guard task and a Gen3 startup task. Requires Secure Boot off, a driver exposing NvAPI's VBIOS image API, and a 30HX Option ROM layout/FWSEC compatible with the patch. Only VBIOS `90.16.58.00.21` has been hardware-validated; other 30HX VBIOS versions are experimental. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party assets and licenses. No warranty is provided.
+An experimental, single-file Windows GUI that integrates volatile (no SPI flash, no OTP write) UEFI/fuse-shadow unlocks for the ASUS/NVIDIA CMP 30HX (`10DE:2189`): PCIe Gen3, 8 GiB ReBAR, 24 SM, NVDEC/NVENC and DP/DVI display output. Starting with v1.1.0, the installer no longer requires VBIOS `90.16.58.00.21`: it reads the **currently running VBIOS image** through `NvAPI_GPU_GetVbiosImage`, rebuilds the display override from that image, extracts FWSEC from the same image and patches the display EFI's FWSEC before writing anything. v1.1.1 handles stock NVAPI image chains shorter than the full Option ROM by padding the missing trailing 0xFF bytes (real stock 326,656 B → 327,168 B). No VBIOS/SPI flashing is performed. The legacy boot chain remains: legacy CMP30HX Unlocker EFI → display unlock EFI → Windows, with a SYSTEM BootNext guard task and a Gen3 startup task. Requires Secure Boot off, a driver exposing NvAPI's VBIOS image API, and a 30HX Option ROM layout/FWSEC compatible with the patch. Only VBIOS `90.16.58.00.21` has been hardware-validated; other 30HX VBIOS versions are experimental. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party assets and licenses. No warranty is provided.
 
 ## Changelog
 
-- **v1.1.0** — removed the fixed VBIOS version check and bundled `display-override.rom`; reads the running VBIOS via `NvAPI_GPU_GetVbiosImage`, rebuilds the display override and patches the display EFI's FWSEC at install time; dynamic selftest CLI; verified install/selftest on this machine.
+- **v1.1.1** — fixed v1.1.0 failure on stock NVAPI VBIOS image chains shorter than 327,168 B: pads missing trailing 0xFF bytes (real stock 326,656 B → 327,168 B); verified on actual stock VBIOS selftest and reinstall.
+- **v1.1.0** — removed the fixed VBIOS version check and bundled `display-override.rom`; reads the running VBIOS via `NvAPI_GPU_GetVbiosImage`, rebuilds the display override and patches the display EFI's FWSEC at install time; dynamic selftest CLI.
 - **v1.0.1** — removed driver-version checks/warnings and related documentation requirements; re-tested install and SYSTEM boot tasks.
 - **v1.0.0** — initial all-in-one build with the legacy unlocker EFI, display unlock EFI, Gen3 task, ReBAR/24SM/video, one-click GUI, backup/rollback and verification.

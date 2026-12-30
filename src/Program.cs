@@ -8,8 +8,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("CMP30HX-Unlocker-AllInOne")]
 [assembly: AssemblyCompany("CMP30HX-AllInOne contributors")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 CMP30HX-AllInOne contributors")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 namespace Cmp30HxAllInOne
 {

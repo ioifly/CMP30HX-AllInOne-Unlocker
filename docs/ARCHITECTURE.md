@@ -38,12 +38,12 @@ firmware BootNext
 - Uses the NVIDIA RM escape interface (`\\.\NvAdminDevice`) to request PCIe Gen3 after the driver is ready.
 - Verified via `LastTaskResult=0` and RM status in tests.
 
-## Installer sequence (v1.1.0)
+## Installer sequence (v1.1.1)
 
 1. Validate admin rights, CMP 30HX (`10DE:2189`) display class key, Secure Boot off, and the display driver.
 2. Extract embedded assets (legacy EFI/payloads, display EFI template, tools, licenses) to a staging directory.
 3. Read the **currently running VBIOS** with `NvAPI_GPU_GetVbiosImage` (via `System32\nvapi64.dll`; see `src/NvApi.cs`).
-4. Normalize the VBIOS image to the 327,168-byte Option ROM layout (or extract it from a 1,047,040-byte full dump). Validate PCI ID `10DE:2189`.
+4. Normalize the VBIOS image to the 327,168-byte Option ROM layout. A NVAPI running-image chain can be shorter than the full Option ROM (real stock images are 326,656 B); the installer pads the missing trailing bytes with 0xFF. A 1,047,040-byte full dump is also accepted via extraction at 0x28600. Validate PCI ID `10DE:2189`.
 5. Extract the 40,432-byte FWSEC from that Option ROM (for the table/code+data layout) and check its metadata against the display-EFI loader constants.
 6. Rebuild the 327,168-byte display override from the same Option ROM using the C# port of the display project's patch set.
 7. Patch the FWSEC bytes inside the display EFI template (base FWSEC offset `0x68B40`; the shipped baseline segment SHA-256 is checked before replacement).
@@ -60,9 +60,9 @@ The installer does not install or modify a driver, does not flash the VBIOS/SPI,
 - `NvAPI_GPU_GetVbiosImage` returns the VBIOS image the driver is currently using:
   - on a card with no registry VBIOS override, that is the card's own image;
   - after a previous VBIOS override (for example v1.0.1's fixed display override), it returns that **running override**.
-- v1.1.0 removed the bundled fixed `display-override.rom` and the VBIOS version-string gate. The installer always reads the current running image and rebuilds from it.
+- v1.1.0 removed the bundled fixed `display-override.rom` and the VBIOS version-string gate. v1.1.1 added padding for stock NVAPI running-image chains that omit trailing 0xFF Option ROM padding. The installer always reads the current running image and rebuilds from it.
 - Current capability/validation:
-  - accepted input length: 327,168 bytes (Option ROM) or 1,047,040 bytes (full dump with two identical 327,168-byte copies);
+  - accepted input: a valid 30HX Option ROM image between 0x4E000 and 0x4FE00 bytes (the missing trailing 0xFF padding is filled), 327,168 bytes, or a 1,047,040-byte full dump with two identical 327,168-byte copies;
   - Option ROM header/PCIR must advertise vendor/device `10DE:2189`;
   - display patch PADCTL sites must total 25 (stock or already-patched form);
   - FWSEC must extract as 40,432 bytes and its descriptor must match the display EFI's loader constants (`IMEMLoadSize=0x9A00`, `DMEMLoadSize=0x3F0`, `IMEMSecBase=0x400`, `IMEMSecSize=0x9600`, etc.).
@@ -83,6 +83,7 @@ See [VERIFICATION.md](VERIFICATION.md).
 - Display output is required by this integration; it is not a no-display mode.
 - 24 SM/video/display are forced on by the current display EFI.
 - The VBIOS patch still depends on the 30HX TU116 Option ROM layout and FWSEC metadata; the version check itself is removed, but structurally incompatible VBIOS images are rejected.
+- The NVAPI running image can be shorter than the full Option ROM (real stock: 326,656 B). v1.1.1 fills trailing 0xFF padding to 327,168 B; the image must still contain all data through the patch/checksum region (≥0x4E000 B).
 - Reading the on-GPU image via NvAPI returns the running image, not the SPI flash backup.
 - If the driver does not expose `NvAPI_GPU_GetVbiosImage`, automatic extraction fails.
 - Boot guard relies on display EFI logs; no separate watchdog service.

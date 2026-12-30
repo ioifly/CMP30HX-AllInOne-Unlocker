@@ -31,12 +31,12 @@ The included binary assets are required for the one-click deployment:
 - `assets/tools/GPU-Z.exe` — unmodified TechPowerUp GPU-Z from the legacy bundle.
 - `assets/app.ico` — icon from the legacy package.
 
-There is **no** bundled `display-override.rom` in v1.1.0. The display override is generated during installation from the VBIOS image read via NvAPI. The display-patch algorithm and constants live in `src/VbiosTools.cs`; its provenance is the GPL-2.0 display project listed above.
+There is **no** bundled `display-override.rom` in v1.1.x. The display override is generated during installation from the VBIOS image read via NvAPI. The display-patch algorithm and constants live in `src/VbiosTools.cs`; its provenance is the GPL-2.0 display project listed above.
 
 ## Runtime requirements for VBIOS extraction
 
 - NVIDIA driver exposing `NvAPI_GPU_GetVbiosImage` (tested with 621.72).
-- The running VBIOS must be a 327,168-byte Option ROM (or 1,047,040-byte full dump) for `10DE:2189`, with the expected 25 PADCTL sites and compatible FWSEC metadata.
+- The running VBIOS must be a 30HX Option ROM image for `10DE:2189` covering the patch/checksum region (0x4E000–0x4FE00 bytes; v1.1.1 pads missing trailing 0xFF bytes, e.g. real stock 326,656 B → 327,168 B) or a 1,047,040-byte full dump, with the expected 25 PADCTL sites and compatible FWSEC metadata.
 - Only VBIOS `90.16.58.00.21` has been hardware-tested.
 
 ## Self-test

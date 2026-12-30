@@ -50,6 +50,7 @@ namespace Cmp30HxAllInOne
     {
         public const int RomLength = 0x4FE00;
         public const int FullDumpLength = 0xFFA00;
+        public const int MinimumRomLength = 0x4E000;
         public const int FwsecLength = 0x9DF0;
         public const int DisplayEfiFwsecOffset = 0x68B40;
         public const string BaseFwsecSha256 = "f63a4c7bc41b197962b92855d871a1a1723ef37410582e5579504ed1df00727b";
@@ -211,9 +212,23 @@ namespace Cmp30HxAllInOne
                 if (!same) throw new InvalidDataException("完整 VBIOS dump 中两份 Option ROM 不一致。");
                 details = "输入为 1,047,040 B 完整 dump，已提取 0x28600 处的 Option ROM。";
             }
+            else if (image.Length >= MinimumRomLength && image.Length < RomLength)
+            {
+                if (image[0] != 0x55 || image[1] != 0xAA)
+                    throw new InvalidDataException("运行中 VBIOS 镜像缺少 55 AA Option ROM 头。");
+                int pad = RomLength - image.Length;
+                rom = new byte[RomLength];
+                Buffer.BlockCopy(image, 0, rom, 0, image.Length);
+                for (int i = image.Length; i < rom.Length; i++) rom[i] = 0xFF;
+                details = "输入为 NVAPI 运行镜像链 " + image.Length + " B；已按 30HX Option ROM 布局补齐末尾 " +
+                          pad + " B 的 0xFF 填充（补齐后 327,168 B）。";
+                if (string.Equals(Sha256Hex(rom), KnownStockRomSha256, StringComparison.OrdinalIgnoreCase))
+                    details += " 补齐后匹配 90.16.58.00.21 原厂 Option ROM 哈希。";
+            }
             else
             {
-                throw new InvalidDataException("当前 VBIOS 镜像长度为 " + image.Length + " B；补丁器仅支持 327,168 B Option ROM 或 1,047,040 B 完整 dump。");
+                throw new InvalidDataException("当前 VBIOS 镜像长度为 " + image.Length + " B；补丁器需要 30HX Option ROM 运行镜像链（" +
+                    MinimumRomLength + "–" + RomLength + " B，末尾 0xFF 填充可自动补齐）或 1,047,040 B 完整 dump。");
             }
             ValidateCmp30HxRom(rom);
             return rom;
