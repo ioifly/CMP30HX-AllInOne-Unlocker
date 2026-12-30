@@ -5,6 +5,7 @@
 - Windows 10/11 x64.
 - .NET Framework 4.x; the C# compiler at `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`.
 - Windows PowerShell for `build.ps1`.
+- At runtime, the U 盘救援盘 feature also uses Windows' built-in `Format-Volume` (Storage module) and `bcdboot.exe`. They are not bundled.
 - No Visual Studio, .NET SDK, Python, Rust, Git, or network is needed to compile with the included assets.
 
 ## Build
@@ -31,7 +32,7 @@ The included binary assets are required for the one-click deployment:
 - `assets/tools/GPU-Z.exe` — unmodified TechPowerUp GPU-Z from the legacy bundle.
 - `assets/app.ico` — icon from the legacy package.
 
-There is **no** bundled `display-override.rom` in v1.1.x. The display override is generated during installation from the VBIOS image read via NvAPI. The display-patch algorithm and constants live in `src/VbiosTools.cs`; its provenance is the GPL-2.0 display project listed above.
+There is **no** bundled `display-override.rom` in v1.1.x/v1.2.x. The display override is generated during installation or USB rescue-disk creation from the VBIOS image read via NvAPI. The display-patch algorithm and constants live in `src/VbiosTools.cs`; its provenance is the GPL-2.0 display project listed above.
 
 ## Runtime requirements for VBIOS extraction
 
@@ -48,6 +49,31 @@ After building, an administrator can run:
 ```
 
 This extracts the embedded display EFI template, reads the current VBIOS via NvAPI, rebuilds the display override, extracts FWSEC, patches the EFI in memory, and writes a report. It does not write ESP or the registry. An optional third argument selects an on-disk VBIOS image instead of NVAPI.
+
+## USB boot/rescue builder
+
+The GUI button `U盘救援` is compiled from `src/UsbRescue.cs` and `src/UsbRescueDialog.cs`.
+
+Runtime path:
+
+1. Read the currently running VBIOS and build the display EFI/FWSEC, exactly as the installer does. This is done in a staging tree before the U 盘 is formatted.
+2. Quick-format the selected removable volume as FAT32 (`Format-Volume`).
+3. Run `bcdboot <Windows> /s <Drive>: /f UEFI` to create Windows Boot Manager/BCD on the U 盘. `/s` avoids creating a firmware boot entry.
+4. Copy the staged legacy EFI chain, markers, tool copy and readme over the volume.
+5. Verify required files and log `[USB]` messages to `install.log`.
+
+The feature has been tested on a temporary VHD (FAT32/MBR) for the format, bcdboot, chain-copy and BCD-file steps. A physical USB drive and a real USB UEFI boot have not yet been tested. The original working files can be inspected on the U 盘:
+
+```text
+\Tools\rescue-build-info.txt
+\USB_RESCUE_README.txt
+```
+
+To check the generated Windows Boot Manager store after creation (use the actual USB drive letter):
+
+```powershell
+bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
+```
 
 ## Rebuilding the display EFI from source
 

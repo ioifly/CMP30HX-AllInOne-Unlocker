@@ -13,6 +13,7 @@
   - FWSEC：40,432 B，SHA-256 `f63a4c7bc41b197962b92855d871a1a1723ef37410582e5579504ed1df00727b`（元数据匹配）。
 - v1.1.1 自检成功，`--install-silent` 成功；`config.ini` 记录 `vbios_base_sha256=107fab88…`、`vbios_override_sha256=585ecb87…`。
 - 计划任务、显示/RM 注册表 profile 和一次性 `BootNext` 已重新写入；需要重启一次以加载新覆盖。
+- 后续重启验证（2026-12-30 23:19）：系统重启后 `boot-task.log` 记录 `ARM old Boot0001 (guard=true)`；显示 Enabled/Attached，BAR1 8192 MiB，PCIe Gen3 x16。
 
 ## 限制
 

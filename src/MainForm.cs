@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
@@ -34,6 +35,7 @@ namespace Cmp30HxAllInOne
         private Button btnInstall;
         private Button btnRefresh;
         private Button btnGpuZ;
+        private Button btnUsbRescue;
         private Button btnUninstall;
         private Button btnReboot;
         private Button btnOpenLog;
@@ -155,15 +157,17 @@ namespace Cmp30HxAllInOne
             lblNote.Size = Sz(800, 30);
             featureGroup.Controls.Add(lblNote);
 
-            btnInstall = MakeButton("一键解锁并安装", 24, 404, 225, 44, ColAccent, Color.White, true);
-            btnRefresh = MakeButton("刷新状态", 264, 407, 115, 38, ColButton, ColText, false);
-            btnGpuZ = MakeButton("打开 GPU-Z", 388, 407, 115, 38, ColButton, ColText, false);
-            btnUninstall = MakeButton("卸载 / 清理", 514, 407, 130, 38, ColButton, ColText, false);
-            btnReboot = MakeButton("重启电脑", 652, 407, 105, 38, ColButton, ColText, false);
-            btnOpenLog = MakeButton("打开日志", 766, 407, 105, 38, ColButton, ColText, false);
+            btnInstall = MakeButton("一键解锁并安装", 24, 404, 200, 44, ColAccent, Color.White, true);
+            btnRefresh = MakeButton("刷新状态", 232, 407, 95, 38, ColButton, ColText, false);
+            btnGpuZ = MakeButton("打开 GPU-Z", 335, 407, 100, 38, ColButton, ColText, false);
+            btnUsbRescue = MakeButton("U盘救援", 443, 407, 110, 38, ColButton, ColText, false);
+            btnUninstall = MakeButton("卸载 / 清理", 561, 407, 120, 38, ColButton, ColText, false);
+            btnReboot = MakeButton("重启电脑", 689, 407, 90, 38, ColButton, ColText, false);
+            btnOpenLog = MakeButton("打开日志", 787, 407, 80, 38, ColButton, ColText, false);
             Controls.Add(btnInstall);
             Controls.Add(btnRefresh);
             Controls.Add(btnGpuZ);
+            Controls.Add(btnUsbRescue);
             Controls.Add(btnUninstall);
             Controls.Add(btnReboot);
             Controls.Add(btnOpenLog);
@@ -203,10 +207,12 @@ namespace Cmp30HxAllInOne
             toolTip.SetToolTip(chkSm, "显示解锁的 EFI fuse 阶段会同时启用 24 SM；固定启用（点击不会取消）。");
             toolTip.SetToolTip(chkMedia, "显示解锁的 EFI 同时解锁 NVDEC/NVENC；固定启用（点击不会取消）。");
             toolTip.SetToolTip(chkDisplay, "DP（J1）/ DVI（J5）显示输出；固定启用（点击不会取消）。");
+            toolTip.SetToolTip(btnUsbRescue, "制作 U 盘启动/救援盘：格式化所选可移动 U 盘，写入解锁 EFI 链与 Windows Boot Manager 副本；不会新增固件启动项。");
 
             btnInstall.Click += delegate { OnInstall(); };
             btnRefresh.Click += delegate { RefreshStatus(); };
             btnGpuZ.Click += delegate { OnOpenGpuZ(); };
+            btnUsbRescue.Click += delegate { OnUsbRescue(); };
             btnUninstall.Click += delegate { OnUninstall(); };
             btnReboot.Click += delegate { OnReboot(); };
             btnOpenLog.Click += delegate { OnOpenLog(); };
@@ -218,6 +224,7 @@ namespace Cmp30HxAllInOne
             AppendLog("安装时会通过 NVAPI 从当前显卡提取运行中的 VBIOS，并据此重建显示覆盖与 FWSEC。");
             AppendLog("请先确认已安装可用的 CMP 30HX 驱动，并关闭 Secure Boot。");
             AppendLog("不再检查 VBIOS 版本；但驱动必须提供 NvAPI_GPU_GetVbiosImage。");
+            AppendLog("支持制作 U 盘启动/救援盘；制作会格式化所选 U 盘，并从主板启动菜单选择该 U 盘启动。");
         }
 
         private Label MakeStatusLabel(int x, int y, int w, int h)
@@ -285,6 +292,7 @@ namespace Cmp30HxAllInOne
         {
             if (btnInstall == null) return;
             btnInstall.Enabled = _installAllowed && !_busy && !_statusBusy;
+            btnUsbRescue.Enabled = _installAllowed && !_busy && !_statusBusy;
             btnRefresh.Enabled = !_busy && !_statusBusy;
             btnUninstall.Enabled = !_busy && !_statusBusy;
             btnGpuZ.Enabled = !_busy;
@@ -506,6 +514,89 @@ namespace Cmp30HxAllInOne
             bw.RunWorkerAsync();
         }
 
+        private void OnUsbRescue()
+        {
+            if (_busy || _statusBusy) return;
+            if (!_installAllowed)
+            {
+                MessageBox.Show(this, "当前不能制作 U 盘救援盘。\n\n请先连接 CMP 30HX、安装可用驱动，并在 BIOS 中关闭 Secure Boot。",
+                    "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            List<RemovableDriveInfo> drives = UsbRescue.ListRemovableDrives();
+            if (drives.Count == 0)
+            {
+                MessageBox.Show(this, "未检测到可移动 U 盘。\n\n请插入 U 盘，确认它已在资源管理器中分配盘符，然后再点击“U盘救援”。",
+                    "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            RemovableDriveInfo target = null;
+            using (UsbRescueDialog dlg = new UsbRescueDialog(drives))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                target = dlg.SelectedDrive;
+            }
+            if (target == null) return;
+
+            string confirm = "即将格式化 " + target.Display + "。\n\n" +
+                             "该 U 盘上的所有数据都会被清空，操作不可撤销。\n\n" +
+                             "确认继续制作 U 盘启动/救援盘吗？";
+            if (MessageBox.Show(this, confirm, "确认格式化 U 盘", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+
+            InstallOptions opt = new InstallOptions();
+            opt.Gen3 = chkGen3.Checked;
+            opt.ReBar = chkRebar.Checked;
+            opt.Sm = true;
+            opt.Media = true;
+            opt.Display = true;
+
+            _busy = true;
+            UpdateButtons();
+            lblAction.ForeColor = ColAccent;
+            lblAction.Text = "正在制作 U 盘救援盘，请勿拔出 U 盘...";
+            AppendLog("========== 开始制作 U 盘启动/救援盘 ==========");
+
+            BackgroundWorker bw = new BackgroundWorker();
+            bw.DoWork += delegate(object s, DoWorkEventArgs e)
+            {
+                try { UsbRescue.Create(target.Letter, opt, LogFromWorker); e.Result = null; }
+                catch (Exception ex) { e.Result = ex; }
+            };
+            bw.RunWorkerCompleted += delegate(object s, RunWorkerCompletedEventArgs e)
+            {
+                _busy = false;
+                UpdateButtons();
+                Exception ex = e.Result as Exception;
+                if (ex != null)
+                {
+                    AppendLog("U 盘救援盘制作失败: " + ex.Message);
+                    lblAction.ForeColor = ColRed;
+                    lblAction.Text = "U 盘救援盘制作失败: " + ex.Message;
+                    MessageBox.Show(this, "制作 U 盘救援盘失败：\n\n" + ex.Message +
+                        "\n\n详细信息已写入日志。\n请确认该 U 盘没有写保护，也没有被资源管理器或其他程序占用。",
+                        "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                else
+                {
+                    AppendLog("========== U 盘启动/救援盘制作完成 ==========");
+                    lblAction.ForeColor = ColGreen;
+                    lblAction.Text = "U 盘救援盘制作完成。";
+                    MessageBox.Show(this,
+                        "U 盘启动/救援盘制作完成。\n\n" +
+                        "• 请在关闭 Secure Boot 后，重启并从主板启动菜单选择该 U 盘的 UEFI 启动项。\n" +
+                        "• 启动链：旧版解锁 EFI → 显示解锁 EFI → 本机 Windows。\n" +
+                        "• 未添加固件启动项，内部 ESP 的启动链未被修改。\n" +
+                        "• BitLocker 系统从 U 盘启动时可能要求输入恢复密钥。\n\n" +
+                        "可以安全弹出 U 盘。",
+                        "U 盘救援盘制作完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            };
+            bw.RunWorkerAsync();
+        }
+
         private void OnOpenGpuZ()
         {
             try
@@ -562,6 +653,7 @@ namespace Cmp30HxAllInOne
                 lblAction.Text = "5 秒后重启...";
                 btnReboot.Enabled = false;
                 btnInstall.Enabled = false;
+                btnUsbRescue.Enabled = false;
             }
             catch (Exception ex)
             {
@@ -573,7 +665,7 @@ namespace Cmp30HxAllInOne
         {
             if (_busy)
             {
-                MessageBox.Show(this, "正在执行部署/清理操作，请等待完成后再关闭。", "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "正在执行部署/清理/U 盘制作操作，请等待完成后再关闭。", "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 e.Cancel = true;
             }
         }

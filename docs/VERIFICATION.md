@@ -27,7 +27,60 @@ After the v1.1.0 install, the system was rebooted without an active display prof
   - `CMP30HX-DisplayBootNext` Disabled (legacy);
   - GPU class key `0001`: `vbios` length 327,168, `EnableGpuFirmware=0`, `RmDisableGspLoad=1`, `RMPcieLinkSpeed=5`;
   - the installer log reports reuse of firmware entry Boot0001 and one-shot `BootNext=Boot0001`.
-- A reboot was still required to load the new display override; it was not performed automatically as part of this verification.
+- A reboot was still required to load the new display override; it was not performed automatically as part of the installer. The later v1.1.1 install/reboot verification is recorded below.
+
+## v1.1.1 post-install reboot verification (2026-12-30)
+
+- The latest v1.1.1 install recorded `install_time=2026-12-30 23:16:43` in `config.ini`.
+- Windows rebooted at 23:19:25. The SYSTEM guard task logged `ARM old Boot0001 (guard=true)` at 23:19:54.
+- After boot, the machine reported:
+  - CMP 30HX display `Enabled / Attached`;
+  - BAR1 `8192 MiB`;
+  - PCIe `Gen3 x16`;
+  - display EFI `sms=24, display=ready` and the legacy 24SM/TPC, NVDEC/NVENC, Gen3 chain.
+- This closes the v1.1.1 real-stock-image install → reboot → load-the-generated-override verification loop.
+
+## v1.2.0 USB boot/rescue tests (2026-12-30)
+
+No physical USB flash drive was attached during these tests. The USB builder was exercised on a temporary VHD using the same internal `UsbRescue.CreateCore` path with its developer-only non-removable override; the shipped GUI path still restricts selection to `DriveType.Removable`.
+
+Release executable: 29,169,152 B, SHA-256 `AB78994B2FC4B1FB057B0E0DCD5CE7ED305E5CC8BFF37BE7D4A672CA5CE0B106`.
+
+### Staging tree
+
+- Current running VBIOS at test time: 327,168 B, SHA-256 `585ecb87...` (the v1.1.1 display override); FWSEC 40,432 B `f63a4c7b...`; rebuilt display EFI SHA-256 `AE77228C...`.
+- Generated stage tree contained:
+  - `EFI\Boot\BOOTX64.EFI` and `EFI\CMP30HX\CMP30HX.EFI` (legacy EFI, 1,522,688 B);
+  - `EFI\30HX\BOOTX64.EFI` (display EFI, 544,768 B);
+  - all seven legacy payloads at the root;
+  - `tx.ini`, `chain-target.txt`, the four `tu116-*.txt` markers;
+  - `Tools\CMP30HX-Unlocker-AllInOne.exe`, `Tools\licenses\`, `Tools\rescue-build-info.txt`, `Tools\display-override-auto.rom`;
+  - `USB_RESCUE_README.txt`.
+- The staging tree itself does not contain `EFI\Microsoft\Boot`; those files are written directly to the USB volume by `bcdboot /s` so that the BCD is generated for the current Windows installation.
+
+### Whole-volume test on a temporary VHD
+
+- Created a 512 MB MBR VHD with one FAT32 volume (`USBTEST`, letter `V:`), attached temporarily.
+- Ran the internal USB-create path. It completed:
+  - staging + VBIOS/FWSEC validation before formatting;
+  - `Format-Volume -DriveLetter V -FileSystem FAT32 -NewFileSystemLabel CMP30HX ...`; verified returned filesystem `FAT32`;
+  - `bcdboot C:\Windows /s V: /f UEFI` -> exit 0, without a persistent firmware boot entry;
+  - copy of the chain/tools tree and verification.
+- Resulting files:
+  - `\EFI\Boot\BOOTX64.EFI` = legacy EFI, SHA-256 `ADBCA749...`;
+  - `\EFI\CMP30HX\CMP30HX.EFI` = legacy EFI, SHA-256 `ADBCA749...`;
+  - `\EFI\30HX\BOOTX64.EFI` = display EFI, SHA-256 `AE77228C...`;
+  - `\EFI\Microsoft\Boot\bootmgfw.efi` = 3,086,848 B, SHA-256 `3F8A4CBB...`;
+  - `\EFI\Microsoft\Boot\BCD` = 20,480 B;
+  - `\Tools\CMP30HX-Unlocker-AllInOne.exe`, `\Tools\rescue-build-info.txt`, `\USB_RESCUE_README.txt`.
+- `bcdedit /store V:\EFI\Microsoft\Boot\BCD /enum` showed a Windows Boot Manager targeting `\EFI\Microsoft\Boot\bootmgfw.efi` and a Windows 11 loader with `device=partition=C:`, `osdevice=partition=C:`, and `path=\Windows\system32\winload.efi`.
+- `BootOrder` and `BootNext` were unchanged before/after (`BootOrder=Boot0001,Boot0000`; `BootNext=Boot0001`). No new `BootXXXX` entry was created by the USB builder.
+
+### GUI layout check
+
+- A test harness built from the same sources displayed the main form and the USB dialog at 150% DPI.
+- The main button row fits seven buttons; the dialog uses the same manual DPI scaling as the main form, so text and controls align properly.
+- A real removable drive was not available to test the full UI confirmation → format → background-worker interaction on physical hardware.
 
 ## v1.1.0 dynamic VBIOS tests (2026-12-30)
 
@@ -104,7 +157,9 @@ Evidence after boot:
 
 ## Not yet tested / limitations
 
-- v1.1.1 was installed from the real stock VBIOS state and its VBIOS/override/selftest pipeline was validated, but the final reboot that loads the generated override had not yet been performed when this document was written.
+- The USB feature has not been tested with a physical USB flash drive, a real UEFI USB boot, or BitLocker-protected Windows. The VHD used for the full-volume test was a fixed disk, so removable-media detection and firmware enumeration of a USB device remain unverified.
+- USB drives larger than 32 GB may fail to format as FAT32 on Windows versions with the older built-in limit; see the README.
+- The U盘 builder copies the running tool into `Tools\`; it does not test whether that copied tool can re-repair the internal ESP from a USB-booted Windows.
 - Other 30HX boards / VBIOS versions were not tested; v1.1.x accepts structurally matching image chains but only 90.16.58.00.21 is hardware-validated.
 - Other ASUS/CMP 30HX VBIOS versions and other board vendors were not tested. No VBIOS version string gate exists, but the patch's layout and FWSEC metadata checks may reject them.
 - The "卸载 / 清理" button was not run destructively on the verified machine; it would remove the current unlock chain.

@@ -38,7 +38,7 @@ firmware BootNext
 - Uses the NVIDIA RM escape interface (`\\.\NvAdminDevice`) to request PCIe Gen3 after the driver is ready.
 - Verified via `LastTaskResult=0` and RM status in tests.
 
-## Installer sequence (v1.1.1)
+## Installer sequence (v1.1.1; unchanged in v1.2.0)
 
 1. Validate admin rights, CMP 30HX (`10DE:2189`) display class key, Secure Boot off, and the display driver.
 2. Extract embedded assets (legacy EFI/payloads, display EFI template, tools, licenses) to a staging directory.
@@ -54,6 +54,37 @@ firmware BootNext
 12. Install/refresh the SYSTEM tasks, write `config.ini`, set one-shot `BootNext` to the legacy unlock entry, and remove staging.
 
 The installer does not install or modify a driver, does not flash the VBIOS/SPI, and does not write OTP/fuses.
+
+## USB boot/rescue builder (v1.2.0)
+
+The GUI button `U盘救援` invokes `UsbRescue.Create` after an explicit drive selection and format confirmation. The required sequence is:
+
+1. Validate that the process is elevated and the target is a removable volume with a drive letter (except for the internal test-only non-removable override).
+2. Build and validate the complete staging tree **before** touching the USB:
+   - read the current VBIOS via `NvAPI_GPU_GetVbiosImage` and normalize it;
+   - extract FWSEC and rebuild the display override;
+   - patch the display EFI template with that FWSEC;
+   - write the legacy EFI at both `\EFI\Boot\BOOTX64.EFI` and `\EFI\CMP30HX\CMP30HX.EFI`;
+   - copy the legacy payloads, markers, `tx.ini`, and a `chain-target.txt` pointing to `\EFI\30HX\BOOTX64.EFI`;
+   - include a copy of the running tool, licenses, build info, and a USB readme.
+3. Format the selected USB volume as FAT32 (Windows `Format-Volume`, quick format, label `CMP30HX`).
+4. Run `bcdboot <Windows> /s <Drive>: /f UEFI` to write the Windows Boot Manager/BCD to the USB. The `/s` option targets a custom volume and does **not** add a firmware boot entry; this was verified with a before/after firmware boot-manager enumeration on a temporary VHD.
+5. Copy the staged chain over the USB volume. The stage has no `\EFI\Microsoft`, so the bcdboot-generated Windows Boot Manager/BCD is preserved.
+6. Verify the required files and `chain-target.txt`; log the result.
+
+The resulting USB boot flow is:
+
+```text
+firmware USB boot (or generic \EFI\Boot fallback)
+  └─ \EFI\Boot\BOOTX64.EFI               legacy unlock EFI
+        └─ \EFI\30HX\BOOTX64.EFI         display unlock EFI
+              └─ \EFI\Microsoft\Boot\bootmgfw.efi   Windows Boot Manager from the USB
+                    └─ \Windows\system32\winload.efi  installed Windows (BCD osdevice = C:)
+```
+
+The display EFI's `handoff.rs` prefers `\EFI\Microsoft\Boot\bootmgfw.efi` on its own volume, which is why the USB gets a bcdboot-generated copy. If that file is absent, the display EFI can search other volumes, but the rescue flow deliberately makes the USB self-contained.
+
+The builder writes no UEFI Boot variables (`BootXXXX`, `BootOrder`, `BootNext`) and does not mount or modify the internal ESP. It does not write the Windows registry VBIOS override or the Windows startup tasks; those remain part of the existing internal installation. A Windows system partition that cannot boot cannot be repaired by this USB; the USB only provides a boot chain into an otherwise available Windows installation.
 
 ## VBIOS handling
 
@@ -88,3 +119,5 @@ See [VERIFICATION.md](VERIFICATION.md).
 - If the driver does not expose `NvAPI_GPU_GetVbiosImage`, automatic extraction fails.
 - Boot guard relies on display EFI logs; no separate watchdog service.
 - The uninstall path removes this tool but does not restore the previous old-unlocker/display configuration (backups are retained).
+- The v1.2.0 USB builder requires a mounted removable volume with a drive letter, Windows `Format-Volume` FAT32 support, and `bcdboot`. It has been exercised on a temporary VHD but not yet on a physical USB drive or an actual USB UEFI boot.
+- The USB builder does not add firmware boot entries, so starting from the USB depends on the motherboard's firmware boot menu/enumeration of the device.

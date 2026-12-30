@@ -1,6 +1,8 @@
 # CMP 30HX 全功能一键解锁 (CMP 30HX All-in-One Unlocker)
 
-面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署。
+面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署；v1.2.0 起还可在 GUI 中制作 U 盘启动/救援盘。
+
+v1.2.0 的 **U 盘启动/救援盘** 会把当前解锁 EFI 链、按当前 VBIOS 重建的显示解锁 EFI，以及由 Windows `bcdboot /s` 生成的 Windows Boot Manager/BCD 写入 U 盘。制作过程不新增或删除固件启动项，也不改写内部 ESP 的启动链。
 
 **v1.1.0 起不再检查、也不使用固定的 VBIOS 版本/覆盖文件**：安装时通过 `NvAPI_GPU_GetVbiosImage` 从当前显卡提取正在运行的 VBIOS 镜像，用该镜像重建显示 VBIOS 覆盖，并从同一镜像提取 FWSEC 写入显示 EFI。原厂运行镜像链可能比完整 Option ROM 少末尾 0xFF 填充（本机实测 326,656 B）；v1.1.1 会自动补齐到 327,168 B。整个过程不刷写 SPI/VBIOS、不写 OTP。
 
@@ -9,13 +11,19 @@
 
 > 社区实验项目，与 NVIDIA、ASUS、TechPowerUp 无关联。解锁方式是不刷写 SPI/VBIOS、不写 OTP 的易失式 fuse-shadow 解锁，但仍有硬件/驱动/保修及使用条款风险，请阅读文末免责声明。
 
-![界面预览（示例数据，150% DPI）](docs/images/screenshot.png)
+![界面预览（v1.2.0，150% DPI）](docs/images/screenshot.png)
 
 ## 当前版本
 
-- 版本：**v1.1.1**
+- 版本：**v1.2.0**
 - 单文件：`CMP30HX-Unlocker-AllInOne.exe`
 - 图形界面：中文 WinForms（Windows 自带 .NET Framework 4.x / PowerShell）
+- v1.2.0 变更：
+  - 新增“U盘救援”按钮，用于制作 U 盘启动/救援盘；
+  - 将旧版解锁 EFI、载荷、markers、`tx.ini`、`chain-target.txt`、按当前 VBIOS 重建的显示 EFI 写入 FAT32 U 盘；
+  - 用 Windows `bcdboot /s` 在 U 盘上生成 Windows Boot Manager/BCD，指向本机已安装的 Windows；
+  - 不新增或删除固件启动项，不改写内部 ESP，不刷写 VBIOS/OTP；
+  - 在临时 VHD 上完成格式化、`bcdboot`、文件/BCD 校验；**实体 U 盘的 UEFI 启动仍待实测**。
 - v1.1.1 变更：
   - 修复 v1.1.0 在原厂 VBIOS 运行镜像链为 326,656 B 时中止的问题；
   - 接受 0x4E000–0x4FE00 B 的 30HX Option ROM 运行镜像链，末尾缺失的 0xFF 填充自动补齐到 327,168 B；
@@ -27,7 +35,7 @@
   - 不再要求用户提供 VBIOS 文件（但驱动必须提供 `NvAPI_GPU_GetVbiosImage`）；
   - 仍不检查驱动版本。
 - v1.0.1 变更：解除驱动版本限制。
-- 已在本机完成 v1.0.0/v1.0.1 引导链的实际重启验证；v1.1.0/v1.1.1 在本机完成 VBIOS 提取/重建自检和实际安装。v1.1.1 的重新部署后仍需一次重启应用新覆盖。
+- 已在本机完成 v1.0.0/v1.0.1 引导链的实际重启验证；v1.1.1 在本机真实原厂 VBIOS 路径上完成自检、安装，并于 2026-12-30 23:19 重启后验证显示/Gen3/BAR1；v1.2.0 的 U 盘启动链在临时 VHD 上验证了格式化、`bcdboot` 与文件/BCD 完整性，尚未进行实体 U 盘启动测试。
 
 ## 功能
 
@@ -38,6 +46,7 @@
 | 24 SM 开核（TPC 动态） | 固定开 | 显示解锁 EFI 的 fuse 阶段会同时启用；当前版本不提供关闭 |
 | NVDEC / NVENC | 固定开 | 显示解锁 EFI 同时解锁；当前版本不提供关闭 |
 | DP / DVI 显示输出 | 固定开 | 内嵌显示解锁 EFI + 运行时生成的 VBIOS 覆盖 + 显示/RM 注册表 profile |
+| U 盘启动/救援盘 | 可选（GUI 按钮） | 格式化可移动 U 盘为 FAT32，写入解锁链、当前 VBIOS 显示 EFI 和 Windows Boot Manager 副本；不新增固件启动项 |
 
 软件显示当前 GPU、驱动、VBIOS、显示状态、BAR1、PCIe 链路和 EFI 日志摘要；部署/卸载/状态核对都可在 GUI 内完成。
 
@@ -57,7 +66,23 @@
 - 按其重建显示覆盖，输出 SHA-256 `585ecb87…`；PADCTL 待改站点=25；
 - 提取 FWSEC（40,432 B，SHA-256 `f63a4c7b…`），元数据与显示 EFI 匹配；
 - v1.1.1 自检和静默安装均成功；`config.ini` 记录 `vbios_base_sha256=107fab88…`、`vbios_override_sha256=585ecb87…`；
-- 任务与显示/RM 注册表 profile 已恢复，下一次重启应用覆盖；本机未自动重启。
+- 任务与显示/RM 注册表 profile 已恢复。
+
+**2026-12-30 23:19 v1.1.1 重启加载验证**：
+
+- 最新一次 v1.1.1 安装时间 `install_time=2026-12-30 23:16:43`；系统于 23:19:25 重启；
+- `boot-task.log` 在 23:19:54 写入 `ARM old Boot0001 (guard=true)`；
+- 重启后状态：显示 `Enabled / Attached`，BAR1 **8192 MiB**，PCIe **Gen3 x16**；
+- 显示 EFI：`sms=24, display=ready`；旧 EFI 功能链正常。
+
+**2026-12-30 v1.2.0 U 盘启动/救援盘验证（尚未使用实体 U 盘）**：
+
+- 使用当前 VBIOS（327,168 B，`585ecb87…`）成功构建暂存链，显示 EFI 为 `AE77228C…`；
+- 在 512 MB 临时 VHD（MBR/FAT32）上完整走通 `Format-Volume`（卷标 `CMP30HX`）、`bcdboot /s`、复制和文件校验；
+- 生成的 BCD 指向本机 `C:\Windows`（`osdevice=partition=C:`）；U 盘默认启动 EFI 被正确替换为旧版解锁 EFI；
+- 制作前后 `BootOrder`/`BootNext` 不变，未新增 BootXXXX 固件启动项；
+- 150% DPI 下的 GUI 按钮和 U 盘选择对话框已检查。
+- **尚未进行实体 U 盘的 UEFI 启动、BitLocker 恢复和不同 Windows/固件版本测试。**
 
 **2026-12-30 v1.1.0 动态 VBIOS 验证**：
 
@@ -98,6 +123,59 @@
 3. 保留/取消勾选 PCIe Gen3、8 GiB ReBAR；显示输出、24 SM、视频编解码在界面中固定勾选。
 4. 点击“一键解锁并安装”。安装器首先提取/重建 VBIOS 相关文件，再写入系统；完成后重启。
 5. 重启后可再次打开软件核对状态，或点击“打开 GPU-Z”人工检查 24 SM / 视频功能。
+
+## U 盘启动/救援盘（v1.2.0）
+
+GUI 中的“U盘救援”按钮用于制作**本机专用**的 UEFI 启动/救援盘。插入可移动 U 盘后点击该按钮，确认格式化即可。
+
+启动链：
+
+```text
+主板 UEFI 启动菜单选择 U 盘
+  └─ \EFI\Boot\BOOTX64.EFI                 旧版解锁 EFI（Gen3 / ReBAR / 24SM / NVDEC/NVENC）
+        └─ chain-target.txt → \EFI\30HX\BOOTX64.EFI   显示解锁 EFI
+              └─ \EFI\Microsoft\Boot\bootmgfw.efi     U 盘上的 Windows Boot Manager
+                    └─ 本机 C:\Windows                 BCD 指向的系统分区
+```
+
+用途：当内部 ESP 上的启动链或 Windows Boot Manager 损坏时，仍可通过 U 盘先运行解锁 EFI，再进入本机 Windows；进入 Windows 后可在工具中点击“重新部署 / 修复”恢复内部 ESP 启动链。
+
+制作步骤：
+
+1. 关闭 Secure Boot，保持当前 CMP 30HX 驱动可用。
+2. 插入可移动 U 盘，点击“U盘救援”，选择 U 盘。
+3. 确认“格式化并制作”。程序会先读取当前显卡 VBIOS、构建显示 EFI 和暂存链，再格式化 U 盘；随后调用 Windows `bcdboot /s` 写入 Windows Boot Manager/BCD，最后复制启动链。
+4. 完成后，重启并在主板启动菜单选择 `UEFI: <U 盘>`。
+5. 如内部 ESP 启动链仍需修复，进入 Windows 后运行 `Tools\CMP30HX-Unlocker-AllInOne.exe` 或已安装的工具重新部署。
+
+救援盘中的 Gen3/ReBAR marker 使用点击“U盘救援”时主界面的勾选状态；24SM/NVDEC/NVENC/DP+DVI 固定启用。制作前会先在临时目录完成 VBIOS/FWSEC 读取、显示 EFI 重建和链文件校验，然后才格式化 U 盘。
+
+U 盘根目录大致内容：
+
+```text
+\EFI\Boot\BOOTX64.EFI                 旧版解锁 EFI（默认 UEFI 回退路径）
+\EFI\CMP30HX\CMP30HX.EFI              旧版解锁 EFI（规范路径）
+\EFI\30HX\BOOTX64.EFI                 按当前 VBIOS 重建的显示 EFI
+\EFI\Microsoft\Boot\...               bcdboot 生成的 Windows Boot Manager / BCD / 字体与语言文件
+\booter_load_tu11x.bin ...            旧版 EFI 载荷
+\tx.ini, \chain-target.txt, \tu116-*.txt
+\USB_RESCUE_README.txt                操作说明
+\Tools\CMP30HX-Unlocker-AllInOne.exe  工具副本（修复内部安装用）
+\Tools\licenses\...                   第三方许可证/声明
+```
+
+需要注意：
+
+- 制作会**快速格式化**所选 U 盘为 FAT32，清空其中全部数据；操作不可撤销。
+- 仅列出 `DriveType.Removable` 且已分配盘符的可移动磁盘；某些 USB SSD/移动硬盘或多分区盘不会出现在列表中。
+- FAT32 单文件上限为 4 GB；旧版 Windows 的 `Format-Volume` 可能还有 32 GB 卷大小限制，若格式化失败请换用 Windows 11 较新版本或较小容量 U 盘（本机 Windows 11 26300 上 512 MB 临时 VHD 测试通过）。
+- 启动 U 盘链需要 Secure Boot 关闭；BitLocker 系统从 U 盘启动时可能要求恢复密钥。
+- 主板 BIOS 需允许从 USB/可移动设备进行 UEFI 启动；若启动菜单看不到 U 盘，请检查 USB Boot/UEFI Only 设置和 U 盘文件系统。
+- **不新增或删除任何固件启动项，不改写内部 ESP**；U 盘启动由主板启动菜单选择。
+- 不修复 Windows 系统分区本身；如果 Windows 也无法启动，本 U 盘不能替代 Windows 修复介质。
+- Windows 内的显示 VBIOS 注册表覆盖和启动任务仍在现有 Windows 安装中。通过 U 盘启动不会自动写入它们；如果内部安装损坏或显示/Gen3 未生效，进入 Windows 后重新部署。
+- 本 U 盘与当前显卡 VBIOS、当前机器和当前 Windows 绑定；更换显卡、刷写 VBIOS 或重装 Windows 后需重新制作。
+- 当前完成的是暂存链、临时 VHD 整盘流程和 GUI/BCD 验证；**实体 U 盘实机启动尚待测试**。
 
 ## 工作原理
 
@@ -180,6 +258,13 @@ C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe --vbios-selftest C:\Temp\cm
 
 自检报告写入指定目录的 `vbios-selftest.txt`。也可以追加一个 VBIOS 文件路径作为第三个参数进行离线自检。
 
+- U 盘救援盘制作日志：`C:\ProgramData\CMP30HX-Unlocker\install.log` 中以 `[USB]` 标记的条目。
+- 制作完成后，U 盘上的 `Tools\rescue-build-info.txt` 记录本次 VBIOS、FWSEC、显示 EFI 和生成选项；`USB_RESCUE_README.txt` 为使用说明。可在管理员命令行核对 U 盘 BCD：
+
+```powershell
+bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
+```
+
 ## 卸载 / 备份
 
 软件内“卸载 / 清理”按钮会移除本工具的启动任务、旧版 CMP30HX Unlock 固件启动项、ESP 解锁文件、显示/RM 注册表 profile 和 `vbios` 覆盖，并把下次启动回退到 Windows Boot Manager；备份和日志保留。
@@ -205,6 +290,8 @@ C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe --vbios-selftest C:\Temp\cm
 - DVI 输出、双 30HX、其他主板/BIOS 组合未完整验证。
 - `nvidia-smi` 在部分驱动/本卡上对 PCIe 当前代显示不准确；请以 RM 状态/日志和 EFI 日志为准。
 - 显示 EFI 的 FWSEC 元数据/长度不兼容时无法自动重建为可用的新 FWSEC 映像。
+- U 盘救援盘目前只支持有盘符的可移动磁盘；尚未完成实体 U 盘的 UEFI 启动测试。使用前请先在同一台机器的 BIOS 启动菜单确认能选择该 U 盘。
+- U 盘救援盘使用 `bcdboot /s` 写入 Windows Boot Manager/BCD，不添加固件启动项；它不会修复损坏的 Windows 系统分区，也不会自动重写内部 ESP 或注册表中的显示覆盖。
 
 ## 从源码构建
 
@@ -223,7 +310,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 ## 仓库结构
 
 ```text
-src/                         C# WinForms 源码（含 NvApi.cs / VbiosTools.cs）
+src/                         C# WinForms 源码（含 NvApi.cs / VbiosTools.cs / UsbRescue.cs / UsbRescueDialog.cs）
 assets/old/                  旧版 CMP30HX Unlocker 的 EFI/固件载荷
 assets/display/              显示解锁 EFI 模板（内嵌基准 FWSEC，运行时按当前 VBIOS 替换）
 assets/tools/                Gen3Set.exe、GPU-Z.exe
@@ -252,7 +339,7 @@ build.ps1 / app.manifest     构建脚本与管理员清单
 | [dartraiden/NVIDIA-patcher](https://github.com/dartraiden/NVIDIA-patcher) | 官方 NVIDIA 驱动补丁方向的参考；本项目**不包含** NVIDIA 驱动 | 上游无 LICENSE 文件；仅作为外部参考 |
 | [RainCandyTech 驱动](https://github.com/orgs/RainCandyTech/discussions/2) | 本机验证环境中的驱动来源（621.72 / 32.0.16.2172）；本项目**不包含**驱动 | 上游未声明许可证 |
 | [TechPowerUp GPU-Z](https://www.techpowerup.com/gpuz/) | 内嵌诊断工具（未修改） | GPU-Z 对个人/商业使用免费；非商业项目再分发。实际许可以 TechPowerUp 官方为准 |
-| Microsoft .NET Framework / Windows PowerShell | 编译和运行时环境（不随仓库再分发） | 系统组件 |
+| Microsoft .NET Framework / Windows PowerShell / `bcdboot.exe` / `Format-Volume` | 编译、运行时环境及 U 盘 Windows Boot Manager/FAT32 写入工具（不随仓库再分发） | 系统组件 |
 
 详细条款、文件来源和移除请求方式见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
@@ -276,11 +363,12 @@ build.ps1 / app.manifest     构建脚本与管理员清单
 
 ## English summary
 
-An experimental, single-file Windows GUI that integrates volatile (no SPI flash, no OTP write) UEFI/fuse-shadow unlocks for the ASUS/NVIDIA CMP 30HX (`10DE:2189`): PCIe Gen3, 8 GiB ReBAR, 24 SM, NVDEC/NVENC and DP/DVI display output. Starting with v1.1.0, the installer no longer requires VBIOS `90.16.58.00.21`: it reads the **currently running VBIOS image** through `NvAPI_GPU_GetVbiosImage`, rebuilds the display override from that image, extracts FWSEC from the same image and patches the display EFI's FWSEC before writing anything. v1.1.1 handles stock NVAPI image chains shorter than the full Option ROM by padding the missing trailing 0xFF bytes (real stock 326,656 B → 327,168 B). No VBIOS/SPI flashing is performed. The legacy boot chain remains: legacy CMP30HX Unlocker EFI → display unlock EFI → Windows, with a SYSTEM BootNext guard task and a Gen3 startup task. Requires Secure Boot off, a driver exposing NvAPI's VBIOS image API, and a 30HX Option ROM layout/FWSEC compatible with the patch. Only VBIOS `90.16.58.00.21` has been hardware-validated; other 30HX VBIOS versions are experimental. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party assets and licenses. No warranty is provided.
+An experimental, single-file Windows GUI that integrates volatile (no SPI flash, no OTP write) UEFI/fuse-shadow unlocks for the ASUS/NVIDIA CMP 30HX (`10DE:2189`): PCIe Gen3, 8 GiB ReBAR, 24 SM, NVDEC/NVENC and DP/DVI display output. Starting with v1.1.0, the installer no longer requires VBIOS `90.16.58.00.21`: it reads the **currently running VBIOS image** through `NvAPI_GPU_GetVbiosImage`, rebuilds the display override from that image, extracts FWSEC from the same image and patches the display EFI's FWSEC before writing anything. v1.1.1 handles stock NVAPI image chains shorter than the full Option ROM by padding the missing trailing 0xFF bytes (real stock 326,656 B → 327,168 B). No VBIOS/SPI flashing is performed. The legacy boot chain remains: legacy CMP30HX Unlocker EFI → display unlock EFI → Windows, with a SYSTEM BootNext guard task and a Gen3 startup task. v1.2.0 adds a **USB boot/rescue disk** builder: the GUI formats a selected removable USB drive as FAT32 and writes the legacy/display EFI chain plus a Windows Boot Manager/BCD generated with `bcdboot /s`; it adds no firmware boot entries and does not modify the internal ESP. USB creation has been validated on a temporary VHD but not yet on a physical USB drive. Requires Secure Boot off, a driver exposing NvAPI's VBIOS image API, and a 30HX Option ROM layout/FWSEC compatible with the patch. Only VBIOS `90.16.58.00.21` has been hardware-validated; other 30HX VBIOS versions are experimental. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party assets and licenses. No warranty is provided.
 
 ## Changelog
 
-- **v1.1.1** — fixed v1.1.0 failure on stock NVAPI VBIOS image chains shorter than 327,168 B: pads missing trailing 0xFF bytes (real stock 326,656 B → 327,168 B); verified on actual stock VBIOS selftest and reinstall.
+- **v1.2.0** — added the USB boot/rescue builder: formats a selected removable USB drive, builds the current VBIOS display EFI and legacy EFI chain, writes Windows Boot Manager/BCD with `bcdboot /s`, and includes a tool copy for repairs. No firmware boot entries are added; tested on a temporary VHD, not yet on physical USB hardware. Post-install reboot of v1.1.1 was verified.
+- **v1.1.1** — fixed v1.1.0 failure on stock NVAPI VBIOS image chains shorter than 327,168 B: pads missing trailing 0xFF bytes (real stock 326,656 B → 327,168 B); verified on actual stock VBIOS selftest, install and post-install reboot.
 - **v1.1.0** — removed the fixed VBIOS version check and bundled `display-override.rom`; reads the running VBIOS via `NvAPI_GPU_GetVbiosImage`, rebuilds the display override and patches the display EFI's FWSEC at install time; dynamic selftest CLI.
 - **v1.0.1** — removed driver-version checks/warnings and related documentation requirements; re-tested install and SYSTEM boot tasks.
 - **v1.0.0** — initial all-in-one build with the legacy unlocker EFI, display unlock EFI, Gen3 task, ReBAR/24SM/video, one-click GUI, backup/rollback and verification.

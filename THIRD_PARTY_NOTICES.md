@@ -95,7 +95,7 @@
 ## 11. 运行时环境
 
 - 编译：Microsoft .NET Framework 4.x `csc.exe`（Windows 自带）。
-- 运行：Windows 10/11、.NET Framework 4.x、Windows PowerShell（用于挂载 ESP 与注册计划任务）。
+- 运行：Windows 10/11、.NET Framework 4.x、Windows PowerShell（用于挂载 ESP 与注册计划任务）；U 盘救援盘制作还使用 Windows 自带的 `Format-Volume` 与 `bcdboot.exe`。
 - 这些系统组件不随本仓库再分发。
 
 ## 许可文件索引
