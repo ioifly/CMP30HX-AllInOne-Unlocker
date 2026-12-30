@@ -27,11 +27,6 @@ namespace Cmp30HxAllInOne
         public string Error = "";
         public string EspRoot = "";
 
-        public bool VbiosSupported
-        {
-            get { return string.Equals(VbiosVersion, "90.16.58.00.21", StringComparison.OrdinalIgnoreCase); }
-        }
-
     }
 
     internal static class GpuTools

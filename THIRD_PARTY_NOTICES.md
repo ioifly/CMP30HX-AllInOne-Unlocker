@@ -29,11 +29,11 @@
 - 许可：**GPL-2.0**（上游 `LICENSE`；本仓库 `third_party/cmp30hx-display-unlock/` 中保留源码副本）
 - 本项目使用的成果：
   - `assets/display/BOOTX64.EFI`：由该仓库的显示解锁补丁在本地构建的显示 EFI；
-  - `assets/display/display-override.rom`：对应 VBIOS `90.16.58.00.21` 的 327,168 字节显示覆盖 ROM（由该仓库方法生成）；
+  - 显示 VBIOS 覆盖的构建算法与校准常量：安装时由本项目的 C# 移植实现（`src/VbiosTools.cs`）从当前显卡的 VBIOS 动态生成，不再随仓库内嵌固定覆盖 ROM；
   - `assets/tools/Gen3Set.exe`：该仓库 `tools/gen3set` 构建的 Gen3 设置工具；
   - 显示 fuse-shadow、显示/RM 注册表 profile、NOFLR 链路和安装/验证逻辑研究。
 - 上游源码副本位于 `third_party/cmp30hx-display-unlock/`（不含 NVIDIA 固件输入；构建方法见其 `efi/README.md`）。
-- 说明：本项目使用的显示 EFI 是本机重建版（`544,768 B`，SHA-256 `AE77228C…`）；上游测试二进制与本地重建的 PE 头时间戳可能不同。
+- 说明：本项目内嵌的显示 EFI 模板是本机重建版（`544,768 B`，SHA-256 `AE77228C…`）；上游测试二进制与本地重建的 PE 头时间戳可能不同。模板中的基准 FWSEC 会在安装时由当前显卡 VBIOS 中提取的 FWSEC 替换。
 
 ## 3. physicsdolphin/nv-uefi-unlocker
 
@@ -80,7 +80,17 @@
 
 ## 10. NVIDIA 固件与 VBIOS 数据
 
-解锁必须在启动阶段使用 TU116 GSP/FWSEC/Booter、VBIOS Option ROM 等固件切片；它们来自 GPU 厂商驱动/VBIOS，版权归 NVIDIA 及其许可方。本项目不声称拥有这些固件；使用本项目不构成 NVIDIA 授权。请只在你自己拥有/获授权的硬件上使用，并自行评估 EULA/当地法律。
+解锁必须在启动阶段使用 TU116 GSP/FWSEC/Booter、VBIOS Option ROM 等固件切片；它们来自 GPU 厂商驱动/VBIOS，版权归 NVIDIA 及其许可方。本项目不声称拥有这些固件；使用本项目不构成 NVIDIA 授权。v1.1.0 起，显示覆盖 ROM 与修补显示 EFI 所用的 FWSEC 在安装时从当前显卡读取/提取；仓库仍包含显示 EFI 模板及其基准 NVIDIA FWSEC。请只在你自己拥有/获授权的硬件上使用，并自行评估 EULA/当地法律。
+
+## 12. NVAPI VBIOS 读取参考
+
+本项目在安装时调用 NVIDIA 驱动提供的 `NvAPI_GPU_GetVbiosImage`，从当前显卡读取运行中的 VBIOS 镜像。`src/NvApi.cs` 是对该接口的独立 P/Invoke 实现；没有复制下方参考项目的源代码。参考来源：
+
+- NVIDIA NVAPI（驱动内置接口；NVIDIA 版权/许可）。接口 ID、结构体布局和运行中镜像语义参考了 NVAPI 及以下公开实现：
+- [Panchovix/nvidia-windows-vbios-vix-loader](https://github.com/Panchovix/nvidia-windows-vbios-vix-loader)（**GPL-3.0-or-later**）：参考 `NvAPI_GPU_GetVbiosImage` 的请求结构、函数 ID 和“读取运行中镜像/验证覆盖”的语义。未复制代码。
+- [BreakZD/nvidia-vbios-studio](https://github.com/BreakZD/nvidia-vbios-studio)（**GPL-3.0-or-later**）：参考 NvAPI VBIOS 读取的版本/缓冲区回退顺序。未复制代码。
+
+这些 GPL-3.0 项目与本项目 GPL-2.0 原创代码不链接、不混合同一文件；本项目只按公开接口调用 NVIDIA 驱动。若未来需要复制这些项目的代码，必须先单独处理许可证兼容性。
 
 ## 11. 运行时环境
 

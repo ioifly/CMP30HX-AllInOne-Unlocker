@@ -38,21 +38,41 @@ firmware BootNext
 - Uses the NVIDIA RM escape interface (`\\.\NvAdminDevice`) to request PCIe Gen3 after the driver is ready.
 - Verified via `LastTaskResult=0` and RM status in tests.
 
-## Installer
+## Installer sequence (v1.1.0)
 
-1. Validate admin, GPU (`10DE:2189`), VBIOS `90.16.58.00.21`, Secure Boot off, display driver/`nvidia-smi`.
-2. Extract embedded assets and back up registry key / ESP files / Boot variables / task XMLs.
-3. Copy the app, `Gen3Set.exe`, `GPU-Z.exe`, and licenses to `C:\ProgramData\CMP30HX-Unlocker\`.
-4. Write ESP files and feature markers, including the display EFI and its VBIOS override.
-5. Write GPU class-key display/RM profile and the `vbios` override; install/disable conflicting tasks.
-6. Find or create the old CMP30HX Unlocker firmware boot entry (new entries are constructed from Windows Boot Manager's HD device path), register tasks, write `config.ini`, arm `BootNext`.
-7. Delete the temporary staging directory.
+1. Validate admin rights, CMP 30HX (`10DE:2189`) display class key, Secure Boot off, and the display driver.
+2. Extract embedded assets (legacy EFI/payloads, display EFI template, tools, licenses) to a staging directory.
+3. Read the **currently running VBIOS** with `NvAPI_GPU_GetVbiosImage` (via `System32\nvapi64.dll`; see `src/NvApi.cs`).
+4. Normalize the VBIOS image to the 327,168-byte Option ROM layout (or extract it from a 1,047,040-byte full dump). Validate PCI ID `10DE:2189`.
+5. Extract the 40,432-byte FWSEC from that Option ROM (for the table/code+data layout) and check its metadata against the display-EFI loader constants.
+6. Rebuild the 327,168-byte display override from the same Option ROM using the C# port of the display project's patch set.
+7. Patch the FWSEC bytes inside the display EFI template (base FWSEC offset `0x68B40`; the shipped baseline segment SHA-256 is checked before replacement).
+8. Mount ESP, find/reuse the legacy CMP30HX Unlock boot entry, and back up registry, Boot variables, ESP files and task XMLs.
+9. Save the generated VBIOS/FWSEC/EFI artifacts to the backup folder.
+10. Copy the app, tools and licenses into `C:\ProgramData\CMP30HX-Unlocker\`.
+11. Write the patched display EFI and markers to ESP; write the generated display override and display/RM profile to the GPU class key.
+12. Install/refresh the SYSTEM tasks, write `config.ini`, set one-shot `BootNext` to the legacy unlock entry, and remove staging.
 
 The installer does not install or modify a driver, does not flash the VBIOS/SPI, and does not write OTP/fuses.
 
+## VBIOS handling
+
+- `NvAPI_GPU_GetVbiosImage` returns the VBIOS image the driver is currently using:
+  - on a card with no registry VBIOS override, that is the card's own image;
+  - after a previous VBIOS override (for example v1.0.1's fixed display override), it returns that **running override**.
+- v1.1.0 removed the bundled fixed `display-override.rom` and the VBIOS version-string gate. The installer always reads the current running image and rebuilds from it.
+- Current capability/validation:
+  - accepted input length: 327,168 bytes (Option ROM) or 1,047,040 bytes (full dump with two identical 327,168-byte copies);
+  - Option ROM header/PCIR must advertise vendor/device `10DE:2189`;
+  - display patch PADCTL sites must total 25 (stock or already-patched form);
+  - FWSEC must extract as 40,432 bytes and its descriptor must match the display EFI's loader constants (`IMEMLoadSize=0x9A00`, `DMEMLoadSize=0x3F0`, `IMEMSecBase=0x400`, `IMEMSecSize=0x9600`, etc.).
+  - If these checks fail, installation aborts before mounting ESP or writing the registry.
+- The display override is written to the GPU class-key `vbios` value and is read by the Windows driver. The display EFI is written to `\EFI\30HX\BOOTX64.EFI` on ESP.
+- Only VBIOS `90.16.58.00.21` has been hardware-validated. Other 30HX VBIOS versions may share the layout but are experimental; the version string itself is no longer checked.
+
 ## Display/RM registry profile
 
-The installed display profile uses `EnableGpuFirmware=0`, `RmDisableGspLoad=1`, `RMEnableIMP=0`, display fuse/mux/DDC keys, `RMPcieLinkSpeed=5` (Gen3), etc. The 327,168-byte VBIOS override is stored in the binary `vbios` value. A driver reinstall can recreate the GPU class key and erase these values; re-run the installer after driver changes.
+The installed display profile uses `EnableGpuFirmware=0`, `RmDisableGspLoad=1`, `RMEnableIMP=0`, display fuse/mux/DDC keys, `RMPcieLinkSpeed=5` (Gen3), etc. The generated 327,168-byte display override is stored in the binary `vbios` value. A driver reinstall can recreate the GPU class key and erase these values; re-run the installer after driver changes.
 
 ## Tests and evidence
 
@@ -62,6 +82,8 @@ See [VERIFICATION.md](VERIFICATION.md).
 
 - Display output is required by this integration; it is not a no-display mode.
 - 24 SM/video/display are forced on by the current display EFI.
-- Only VBIOS 90.16.58.00.21 is accepted.
+- The VBIOS patch still depends on the 30HX TU116 Option ROM layout and FWSEC metadata; the version check itself is removed, but structurally incompatible VBIOS images are rejected.
+- Reading the on-GPU image via NvAPI returns the running image, not the SPI flash backup.
+- If the driver does not expose `NvAPI_GPU_GetVbiosImage`, automatic extraction fails.
 - Boot guard relies on display EFI logs; no separate watchdog service.
 - The uninstall path removes this tool but does not restore the previous old-unlocker/display configuration (backups are retained).

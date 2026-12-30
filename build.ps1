@@ -48,7 +48,7 @@ $sourceFiles = Get-ChildItem -LiteralPath $src -Filter '*.cs' | Sort-Object Name
 $cscArgs = @(
     '/nologo',
     '/target:winexe',
-    '/platform:anycpu',
+    '/platform:x64',
     '/optimize+',
     '/codepage:65001',
     ('/win32manifest:' + (Join-Path $root 'app.manifest')),

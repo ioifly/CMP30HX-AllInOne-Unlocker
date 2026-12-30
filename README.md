@@ -1,6 +1,8 @@
 # CMP 30HX 全功能一键解锁 (CMP 30HX All-in-One Unlocker)
 
-面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`，VBIOS `90.16.58.00.21`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署。
+面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署。
+
+**v1.1.0 起不再检查、也不使用固定的 VBIOS 版本/覆盖文件**：安装时通过 `NvAPI_GPU_GetVbiosImage` 从当前显卡提取正在运行的 VBIOS 镜像，用该镜像重建显示 VBIOS 覆盖，并从同一镜像提取 FWSEC 写入显示 EFI。整个过程不刷写 SPI/VBIOS、不写 OTP。
 
 仓库：<https://github.com/ioifly/CMP30HX-AllInOne-Unlocker>  
 发布页：<https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/releases>
@@ -11,11 +13,17 @@
 
 ## 当前版本
 
-- 版本：**v1.0.1**
+- 版本：**v1.1.0**
 - 单文件：`CMP30HX-Unlocker-AllInOne.exe`
-- 图形界面：中文 WinForms（无外部运行库，依赖 Windows 自带的 .NET Framework 4.x / PowerShell）
-- 本版变更：**解除驱动版本限制**。软件不再检查、警告或要求特定驱动版本；其他驱动版本的实际兼容性由驱动本身决定。
-- 引导链的实际重启验证在 v1.0.0 部署上完成（Windows 11 Pro 10.0.26300、Secure Boot 关闭）；v1.0.1 只移除了驱动版本检查并补充许可证文件，重新安装和 SYSTEM 启动任务验证通过。
+- 图形界面：中文 WinForms（Windows 自带 .NET Framework 4.x / PowerShell）
+- v1.1.0 变更：
+  - **移除了 VBIOS 版本检查与固定显示覆盖文件**；
+  - 安装时通过 NVAPI 从当前显卡提取 VBIOS 镜像，动态生成显示覆盖；
+  - 从同一 VBIOS 提取 FWSEC，按需替换显示 EFI 内的 FWSEC；
+  - 不再要求用户提供 VBIOS 文件（但驱动必须提供 `NvAPI_GPU_GetVbiosImage`）；
+  - 仍不检查驱动版本。
+- v1.0.1 变更：解除驱动版本限制。
+- 已在本机完成 v1.0.0/v1.0.1 引导链的实际重启验证；v1.1.0 在本机完成 VBIOS 提取/重建自检和实际安装，但未再次重启。
 
 ## 功能
 
@@ -25,39 +33,58 @@
 | 8 GiB ReBAR | 开（可取消） | 旧版解锁 EFI 放置 8 GiB BAR1 |
 | 24 SM 开核（TPC 动态） | 固定开 | 显示解锁 EFI 的 fuse 阶段会同时启用；当前版本不提供关闭 |
 | NVDEC / NVENC | 固定开 | 显示解锁 EFI 同时解锁；当前版本不提供关闭 |
-| DP / DVI 显示输出 | 固定开 | 内嵌显示解锁 EFI + 对应 VBIOS 覆盖 + 显示/RM 注册表 profile |
+| DP / DVI 显示输出 | 固定开 | 内嵌显示解锁 EFI + 运行时生成的 VBIOS 覆盖 + 显示/RM 注册表 profile |
 
 软件显示当前 GPU、驱动、VBIOS、显示状态、BAR1、PCIe 链路和 EFI 日志摘要；部署/卸载/状态核对都可在 GUI 内完成。
 
-## 本机实测结果
+## 本机验证摘要
 
-2026-12-30 在本机 ASUS CMP 30HX（VBIOS `90.16.58.00.21`，Secure Boot 关闭）上完成实际重启验证（v1.0.0 引导链；v1.0.1 未改动 UEFI/注册表/任务代码）：
+**2026-12-30 实际重启验证（v1.0.0 引导链；v1.0.1 未改动 UEFI/注册表/任务代码）**：
 
-- `C:\ProgramData\CMP30HX-Unlocker\boot-task.log` 写入 `ARM old Boot0001 (guard=true)`；
-- 重启后显示 `Enabled / Attached`，BAR1 **8192 MiB**，PCIe **Gen3 x16**；
+- 重启后 `boot-task.log` 写入 `ARM old Boot0001 (guard=true)`；
+- 显示 `Enabled / Attached`，BAR1 **8192 MiB**，PCIe **Gen3 x16**；
 - 显示 EFI 日志：`sms=24`、`display=ready`；
-- 旧解锁 EFI 日志显示 24SM/TPC、NVDEC/NVENC、Gen3 已执行；
-- 两个 SYSTEM 启动任务 `CMP30HX-ChainBootNext`、`CMP30HX-Gen3Speed` 均为 `LastResult=0`。
+- 旧解锁 EFI 日志显示 24SM/TPC、NVDEC/NVENC、Gen3 已执行。
 
-详细测试记录和限制见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+**2026-12-30 v1.1.0 动态 VBIOS 验证**：
+
+- 通过 NVAPI 提取当前卡运行中的 VBIOS：327,168 B，SHA-256 `585ecb87…`（当前机器上已包含旧版显示覆盖）；
+- 在内存中按其重建显示覆盖，输出 SHA-256 一致；
+- 提取 FWSEC（40,432 B，SHA-256 `f63a4c7b…`），元数据与显示 EFI 匹配；显示 EFI FWSEC 无需修改；
+- 使用一份回退到补丁前状态（含 25 个待处理 PADCTL 站点）的 stock-like 镜像进行自检，重建结果仍为 `585ecb87…`；
+- v1.1.0 静默安装成功，重建产物已备份，计划任务已注册；本版本未再次重启。
+
+详细记录见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
 
 ## 前置条件
 
 1. Windows 10/11 x64，UEFI 启动。
 2. **Secure Boot 必须关闭**（旧版解锁 EFI 和显示 EFI 未做受信签名）。
-3. 已安装可用的 CMP 30HX 驱动。软件不安装驱动，也不检查/限制驱动版本；VBIOS 读取依赖 NVIDIA 驱动和 `nvidia-smi` 正常。
-4. 显卡 VBIOS 必须为 **`90.16.58.00.21`**；其他版本会被拒绝安装。
+3. 已安装可用的 CMP 30HX 驱动；**不检查/限制驱动版本**，但驱动必须提供 `NvAPI_GPU_GetVbiosImage` 接口（本机 621.72 验证）。本工具不安装或修改驱动。
+4. **不要求固定的 VBIOS 版本**。安装器会读取当前运行中的 VBIOS 镜像；该镜像需符合本补丁的 30HX TU116 布局（327,168 B Option ROM，或 1,047,040 B 完整 dump），FWSEC 需为 40,432 B 且元数据与显示 EFI 兼容。当前仅 ASUS CMP 30HX `90.16.58.00.21` 经过实机验证；其他 30HX VBIOS 版本属于实验性支持，布局/FWSEC 不匹配时会在写入系统前中止。
 5. **建议先接 Intel 核显/第二显示输出**作为救援显示。
 6. 当前仅验证了单张 ASUS CMP 30HX + 单 DP 输出 + Intel 副屏；DVI 输出和双 30HX 未在本项目完整验证。
 
 > 如果想在 30HX 上使用官方驱动安装，可参考 [dartraiden/NVIDIA-patcher](https://github.com/dartraiden/NVIDIA-patcher)。本项目不包含驱动安装包。
+
+## VBIOS 动态提取说明
+
+- 本项目**不刷写显卡 VBIOS/SPI**，也不写 OTP。
+- 安装时调用 `NvAPI_GPU_GetVbiosImage` 读取当前显卡**正在运行的 VBIOS 镜像**。该接口返回驱动当前使用的镜像；如果卡上已加载过别的 `vbios` 注册表覆盖，读到的就是那个覆盖，而不是 SPI 里的原厂 VBIOS。
+- 工具用这份镜像做两件事：
+  1. 按仓库内嵌的 30HX 显示补丁（GPL-2.0 来源）重建 327,168 B 的显示覆盖 ROM；
+  2. 从同一镜像提取 40,432 B 的 FWSEC，并替换显示 EFI 模板中的基准 FWSEC。
+- 显示覆盖写入 GPU 类键的 `vbios` 值；显示 EFI 写入 ESP。两者都是可删除的配置，不改变显卡 SPI 内容。
+- 不再内嵌固定的 `display-override.rom`，也不再把 VBIOS 版本号作为门槛。仍保留必要的**结构性安全检查**：PCI ID 必须为 `10DE:2189`、Option ROM 布局/PADCTL 站点数量必须匹配、FWSEC 长度和元数据必须与显示 EFI 兼容。不匹配时在写入系统前停止。
+- 从旧版本（v1.0.1 或更早）升级时，当前运行镜像通常已经是旧显示覆盖。新版本会把它当作基础镜像做幂等重建，并在日志中提示；若希望从一个干净的原厂 VBIOS 开始重建，请先移除现有 `vbios` 覆盖并重启后再运行本工具。
+- 如果新 VBIOS 的 FWSEC 与显示 EFI 的固定元数据不匹配，当前版本无法仅靠字节替换继续使用；会中止并保留备份/日志。
 
 ## 快速开始
 
 1. 从 [GitHub Releases](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/releases) 下载 `CMP30HX-Unlocker-AllInOne.exe`。
 2. 右键 → 以管理员身份运行。
 3. 保留/取消勾选 PCIe Gen3、8 GiB ReBAR；显示输出、24 SM、视频编解码在界面中固定勾选。
-4. 点击“一键解锁并安装”，完成后重启。
+4. 点击“一键解锁并安装”。安装器首先提取/重建 VBIOS 相关文件，再写入系统；完成后重启。
 5. 重启后可再次打开软件核对状态，或点击“打开 GPU-Z”人工检查 24 SM / 视频功能。
 
 ## 工作原理
@@ -72,12 +99,20 @@ UEFI BootNext
                     └─ Windows Boot Manager
 ```
 
+安装时的 VBIOS 流程：
+
+```text
+当前显卡运行中的 VBIOS
+  ├─ 重建 327,168 B 显示覆盖 ROM ──> 写入 GPU 注册表 vbios 值
+  └─ 提取 40,432 B FWSEC ──> 替换显示 EFI 中的基准 FWSEC ──> 写入 ESP
+```
+
 Windows 侧：
 
 - `CMP30HX-ChainBootNext`（SYSTEM，启动 8 秒后）运行本程序 `--boot-task`：
   检查最新显示 EFI 日志、`HANDOFF_READY`、`chain-target.txt`、旧/显示 EFI 文件；通过则把 `BootNext` 指回旧解锁 EFI，失败则回退 Windows Boot Manager，避免启动循环。
 - `CMP30HX-Gen3Speed`（SYSTEM）运行内嵌 `Gen3Set.exe --gen 3 --wait 30`，在驱动就绪后通过 RM 设置 Gen3。
-- 安装时在 GPU 类键写入显示/RM profile 和 327,168 字节 VBIOS 覆盖；旧 EFI 的启动项如果存在则复用，否则从 Windows Boot Manager 的 HD 设备路径新建。
+- 安装时在 GPU 类键写入显示/RM profile 和运行时生成的 VBIOS 覆盖；旧 EFI 的启动项如果存在则复用，否则从 Windows Boot Manager 的 HD 设备路径新建。
 - 不修改 BIOS，不刷写 SPI/VBIOS，不写 OTP。详细架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 安装内容与文件位置
@@ -88,7 +123,7 @@ Windows 侧：
 C:\ProgramData\CMP30HX-Unlocker\
 ```
 
-包括：主程序、`Gen3Set.exe`、`GPU-Z.exe`、`config.ini`、`install.log`、`boot-task.log`、许可证，以及每次安装前的备份。
+包括：主程序、`Gen3Set.exe`、`GPU-Z.exe`、`config.ini`、`install.log`、`boot-task.log`、许可证，以及每次安装前的备份（含本次提取/重建的 VBIOS 镜像、显示覆盖、FWSEC 和显示 EFI）。
 
 ESP 上会写入/更新：
 
@@ -115,6 +150,8 @@ ESP 上会写入/更新：
 - 正常引导任务日志：`C:\ProgramData\CMP30HX-Unlocker\boot-task.log`，应包含 `ARM old Bootxxxx (guard=true)`。
 - 显示 EFI 日志：ESP 上 `\EFI\40HX\LOGS\L*.LOG`，应包含 `HANDOFF_READY` 和 `sms=24`。
 - 旧 EFI 日志：ESP 根目录 `loader.log`，应包含 `CMP30HX-GEN3: SUCCESS`、`TPC-UNLOCK`、`MEDIA-TEST` 等记录。
+- `config.ini` 记录 `vbios_source=nvapi`、基础镜像和生成覆盖的 SHA-256。
+- 每次安装的备份目录中包括 `vbios-nvapi-image.bin`、`vbios-option-rom.bin`、`display-override-built.rom`、`fwsec-prod.bin`、`display-efi-original.efi`、`display-efi-patched.efi` 和 `vbios-build-info.txt`。
 - 诊断命令（管理员）：
 
 ```powershell
@@ -122,6 +159,14 @@ C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe --diag
 ```
 
 结果写入 `C:\ProgramData\CMP30HX-Unlocker\diag.txt`。
+
+- VBIOS 重建自检（不修改系统；管理员运行）：
+
+```powershell
+C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe --vbios-selftest C:\Temp\cmp30hx-selftest
+```
+
+自检报告写入指定目录的 `vbios-selftest.txt`。也可以追加一个 VBIOS 文件路径作为第三个参数进行离线自检。
 
 ## 卸载 / 备份
 
@@ -132,7 +177,8 @@ C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe --diag
 - 安装前 GPU 类注册表键导出（`gpu-class.reg`）；
 - 将被覆盖的 ESP 文件（`esp\`）；
 - 安装前的相关计划任务 XML（`tasks\`）；
-- `BootOrder.bin` / `BootNext.bin` / `info.txt`。
+- `BootOrder.bin` / `BootNext.bin` / `info.txt`；
+- 本次动态 VBIOS 构建的输入/输出（见上节）。
 
 **卸载按钮尚未做过破坏性回归测试**；它不会自动恢复旧版 CMP30HXUnlocker 或旧显示安装器的状态，请保留备份并在有核显救援的环境下操作。
 
@@ -140,10 +186,12 @@ C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe --diag
 
 - 开核、视频编解码、DP/DVI 显示输出当前由显示解锁 EFI 固定启用；取消固定需要重新编译显示 EFI（见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
 - Secure Boot 必须关闭；本版本没有内置 Secure Boot 自签名助手。
-- 仅支持 VBIOS `90.16.58.00.21`。
+- 不再限制 VBIOS 版本号，但显示补丁针对 30HX TU116 Option ROM 布局；目前仅 `90.16.58.00.21` 经实机验证。其他版本/板型可能因 PADCTL/表偏移/FWSEC 元数据不匹配而中止。
+- 驱动必须提供 `NvAPI_GPU_GetVbiosImage`；驱动版本限制已移除，但缺少该接口的旧驱动无法自动提取 VBIOS。
+- 自动读取的是“正在运行”的 VBIOS 镜像；若卡上已有覆盖，读到的是覆盖而不是原厂 SPI 镜像。
 - DVI 输出、双 30HX、其他主板/BIOS 组合未完整验证。
-- 驱动版本限制已移除，但作者最初的显示解锁验证环境是 RainCandy 621.72（`32.0.16.2172`）；其他驱动版本需要自行验证。
 - `nvidia-smi` 在部分驱动/本卡上对 PCIe 当前代显示不准确；请以 RM 状态/日志和 EFI 日志为准。
+- 显示 EFI 的 FWSEC 元数据/长度不兼容时无法自动重建为可用的新 FWSEC 映像。
 
 ## 从源码构建
 
@@ -155,14 +203,16 @@ cd CMP30HX-AllInOne-Unlocker
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-输出：`dist\CMP30HX-Unlocker-AllInOne.exe`。构建脚本会把 `assets\` 打包成 `CMP30HX.assets.zip` 并嵌入 exe。
+构建输出为 x64 单文件：`dist\CMP30HX-Unlocker-AllInOne.exe`。构建脚本会把 `assets\` 打包成 `CMP30HX.assets.zip` 并嵌入 exe；固定的 `display-override.rom` 已移除，显示覆盖在安装时由当前显卡的 VBIOS 生成。
+
+详细构建说明见 [docs/BUILDING.md](docs/BUILDING.md)。
 
 ## 仓库结构
 
 ```text
-src/                         C# WinForms 源码
+src/                         C# WinForms 源码（含 NvApi.cs / VbiosTools.cs）
 assets/old/                  旧版 CMP30HX Unlocker 的 EFI/固件载荷
-assets/display/              显示解锁 EFI、显示 VBIOS 覆盖
+assets/display/              显示解锁 EFI 模板（内嵌基准 FWSEC，运行时按当前 VBIOS 替换）
 assets/tools/                Gen3Set.exe、GPU-Z.exe
 assets/licenses/             第三方许可证与声明
 docs/                        架构、验证、构建与截图
@@ -177,12 +227,15 @@ build.ps1 / app.manifest     构建脚本与管理员清单
 | 项目 | 在本项目中的用途 | 许可证/说明 |
 |---|---|---|
 | [rommel193911-sudo/cmp30hx-unlocker](https://github.com/rommel193911-sudo/cmp30hx-unlocker)（CMP 30HX Unlocker v1.1） | 旧版解锁 EFI 及 TU116 载荷、单文件 GUI 参考、原始 `GPU-Z.exe` 打包来源 | 上游仓库**未提供 LICENSE 文件**；版权归原作者，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
-| [wen111222333/cmp30hx-display-unlock](https://github.com/wen111222333/cmp30hx-display-unlock) | 显示解锁 EFI、显示 fuse 影子阶段、显示 VBIOS 覆盖生成、`Gen3Set.exe` 来源、`CMP30HX` 显示安装器与测试（仓库 GPL-2.0） | GPL-2.0；上游源码副本见 `third_party/cmp30hx-display-unlock/` |
+| [wen111222333/cmp30hx-display-unlock](https://github.com/wen111222333/cmp30hx-display-unlock) | 显示解锁 EFI、显示 fuse 影子阶段、显示 VBIOS 补丁算法/校准常量来源、`Gen3Set.exe` 来源 | GPL-2.0；上游源码副本见 `third_party/cmp30hx-display-unlock/` |
 | [physicsdolphin/nv-uefi-unlocker](https://github.com/physicsdolphin/nv-uefi-unlocker) | UEFI 事务引擎与 TU116 booter/payload 资产链（旧 EFI 与显示 EFI 构建依赖） | GPL-2.0 |
 | [Cyridd/cmpunlocker](https://github.com/Cyridd/cmpunlocker) | 显示 EFI 的 Rust 基线（提交 `dcdf63d9...`）；RM escape 协议参考 | MIT；上游源码副本见 `third_party/cmpunlocker-upstream-dcdf63d/` |
 | [cat3399/cmp40hx-display-unlock](https://github.com/cat3399/cmp40hx-display-unlock) | 显示解锁 fuse-shadow 设计、显示/RM 注册表键、显示表研究 | MIT（按显示仓库的第三方声明） |
 | [chenxluo/tu102-22g-uefi-unlock](https://github.com/chenxluo/tu102-22g-uefi-unlock) | FWSEC 提取脚本思路 | MIT |
 | [pw066750-dotcom/cmp30hx-tu116-unlock](https://github.com/pw066750-dotcom/cmp30hx-tu116-unlock) | 早期 TU116 易失性解锁/资产提取研究 | 早期社区研究 |
+| [NVIDIA NVAPI](https://docs.nvidia.com/nvapi/) | 驱动内置接口 `NvAPI_GPU_GetVbiosImage`，用于读取当前运行中的 VBIOS 镜像 | NVIDIA 专有接口/文档；不随本项目再分发 |
+| [Panchovix/nvidia-windows-vbios-vix-loader](https://github.com/Panchovix/nvidia-windows-vbios-vix-loader) | 参考 `NvAPI_GPU_GetVbiosImage` 的请求结构、函数 ID 和“运行中镜像/覆盖”语义 | GPL-3.0-or-later；**未复制其代码** |
+| [BreakZD/nvidia-vbios-studio](https://github.com/BreakZD/nvidia-vbios-studio) | 参考 NvAPI VBIOS 镜像提取的探测顺序/缓冲区大小 | GPL-3.0-or-later；**未复制其代码** |
 | [dartraiden/NVIDIA-patcher](https://github.com/dartraiden/NVIDIA-patcher) | 官方 NVIDIA 驱动补丁方向的参考；本项目**不包含** NVIDIA 驱动 | 上游无 LICENSE 文件；仅作为外部参考 |
 | [RainCandyTech 驱动](https://github.com/orgs/RainCandyTech/discussions/2) | 本机验证环境中的驱动来源（621.72 / 32.0.16.2172）；本项目**不包含**驱动 | 上游未声明许可证 |
 | [TechPowerUp GPU-Z](https://www.techpowerup.com/gpuz/) | 内嵌诊断工具（未修改） | GPU-Z 对个人/商业使用免费；非商业项目再分发。实际许可以 TechPowerUp 官方为准 |
@@ -194,7 +247,7 @@ build.ps1 / app.manifest     构建脚本与管理员清单
 
 - 本项目原创的 C# 源码、文档和构建脚本：**GPL-2.0**，见 [LICENSE](LICENSE)。
 - Copyright (C) 2026 CMP30HX-AllInOne contributors.
-- **第三方资产不是本项目原创代码，也未被本项目的 GPL 许可证覆盖**；包括旧版 CMP30HXUnlocker 的 EFI/固件、显示解锁 EFI/VBIOS 覆盖、GPU-Z 等。它们分别受其作者/上游项目条款约束；相关项目在上表中注明。
+- **第三方资产不是本项目原创代码，也未被本项目的 GPL 许可证覆盖**；包括旧版 CMP30HXUnlocker 的 EFI/固件、显示 EFI 模板（含基准 NVIDIA FWSEC）、GPU-Z 等。它们分别受其作者/上游项目条款约束；相关项目在上表中注明。运行时生成的显示覆盖不随仓库分发；FWSEC 来自用户自己的显卡。
 - 旧版 `cmp30hx-unlocker` 仓库没有 LICENSE 文件。本项目保留这些历史二进制仅用于兼容性集成；如原作者或权利人要求，请在仓库 Issue 中提出，我们会移除/替换。
 - NVIDIA GSP/FWSEC/Booter 等第三方固件权利归 NVIDIA 所有；使用本工具不表示获得 NVIDIA 授权。
 
@@ -210,9 +263,10 @@ build.ps1 / app.manifest     构建脚本与管理员清单
 
 ## English summary
 
-An experimental, single-file Windows GUI that integrates volatile (no SPI flash, no OTP write) UEFI/fuse-shadow unlocks for the ASUS/NVIDIA CMP 30HX (`10DE:2189`, VBIOS `90.16.58.00.21`): PCIe Gen3, 8 GiB ReBAR, 24 SM, NVDEC/NVENC and DP/DVI display output. The chain is: legacy CMP30HX Unlocker EFI → display unlock EFI → Windows, with a SYSTEM BootNext guard task and a Gen3 startup task. Verified after an actual reboot on one ASUS CMP 30HX machine. Requires Secure Boot off and a working CMP 30HX driver. It does not install or redistribute a driver. Third-party assets and their licenses/credit are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The tool is experimental, unaffiliated, and risk-bearing; no warranty is provided.
+An experimental, single-file Windows GUI that integrates volatile (no SPI flash, no OTP write) UEFI/fuse-shadow unlocks for the ASUS/NVIDIA CMP 30HX (`10DE:2189`): PCIe Gen3, 8 GiB ReBAR, 24 SM, NVDEC/NVENC and DP/DVI display output. Starting with v1.1.0, the installer no longer requires VBIOS `90.16.58.00.21`: it reads the **currently running VBIOS image** through `NvAPI_GPU_GetVbiosImage`, rebuilds the display override from that image, extracts FWSEC from the same image and patches the display EFI's FWSEC before writing anything. No VBIOS/SPI flashing is performed. The legacy boot chain remains: legacy CMP30HX Unlocker EFI → display unlock EFI → Windows, with a SYSTEM BootNext guard task and a Gen3 startup task. Requires Secure Boot off, a driver exposing NvAPI's VBIOS image API, and a 30HX Option ROM layout/FWSEC compatible with the patch. Only VBIOS `90.16.58.00.21` has been hardware-validated; other 30HX VBIOS versions are experimental. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party assets and licenses. No warranty is provided.
 
 ## Changelog
 
+- **v1.1.0** — removed the fixed VBIOS version check and bundled `display-override.rom`; reads the running VBIOS via `NvAPI_GPU_GetVbiosImage`, rebuilds the display override and patches the display EFI's FWSEC at install time; dynamic selftest CLI; verified install/selftest on this machine.
 - **v1.0.1** — removed driver-version checks/warnings and related documentation requirements; re-tested install and SYSTEM boot tasks.
 - **v1.0.0** — initial all-in-one build with the legacy unlocker EFI, display unlock EFI, Gen3 task, ReBAR/24SM/video, one-click GUI, backup/rollback and verification.

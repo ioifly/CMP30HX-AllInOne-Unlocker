@@ -92,7 +92,7 @@ namespace Cmp30HxAllInOne
             Controls.Add(title);
 
             Label sub = new Label();
-            sub.Text = "TU116 · 10DE:2189 · VBIOS 90.16.58.00.21 · PCIe Gen3 / 8 GiB ReBAR / 24 SM 开核 / NVDEC+NVENC / DP+DVI 显示输出";
+            sub.Text = "TU116 · 10DE:2189 · VBIOS 自动提取 · Gen3 / 8 GiB ReBAR / 24 SM / NVDEC+NVENC / DP+DVI";
             sub.AutoSize = true;
             sub.ForeColor = ColDim;
             sub.Location = Pt(26, 50);
@@ -191,7 +191,7 @@ namespace Cmp30HxAllInOne
             Controls.Add(logBox);
 
             Label footer = new Label();
-            footer.Text = "不刷写 SPI / VBIOS，不写 OTP，不修改驱动文件。需已安装可用的 CMP 30HX 驱动，不限驱动版本。";
+            footer.Text = "不刷写 SPI / VBIOS，不写 OTP。安装时提取当前显卡 VBIOS 并重建显示覆盖。";
             footer.ForeColor = ColDim;
             footer.AutoSize = true;
             footer.Location = Pt(24, 642);
@@ -215,7 +215,9 @@ namespace Cmp30HxAllInOne
 
             AppendLog("CMP 30HX 全功能一键解锁 v" + AppPaths.AppVersion);
             AppendLog("参考 CMP30HXUnlocker v1.1 的单文件图形化部署方式；显示解锁部分基于 CMP 30HX display unlock。");
+            AppendLog("安装时会通过 NVAPI 从当前显卡提取运行中的 VBIOS，并据此重建显示覆盖与 FWSEC。");
             AppendLog("请先确认已安装可用的 CMP 30HX 驱动，并关闭 Secure Boot。");
+            AppendLog("不再检查 VBIOS 版本；但驱动必须提供 NvAPI_GPU_GetVbiosImage。");
         }
 
         private Label MakeStatusLabel(int x, int y, int w, int h)
@@ -361,7 +363,7 @@ namespace Cmp30HxAllInOne
                           "  |  " + (st.ToolInstalled ? "解锁已部署" : "未部署");
             lblEfi.ForeColor = (st.EfiSummary.IndexOf("sms=24", StringComparison.OrdinalIgnoreCase) >= 0) ? ColGreen : ColDim;
 
-            _installAllowed = st.GpuFound && st.VbiosSupported && !st.SecureBoot && !string.IsNullOrEmpty(st.ClassKey);
+            _installAllowed = st.GpuFound && !st.SecureBoot && !string.IsNullOrEmpty(st.ClassKey);
             btnInstall.Text = st.ToolInstalled ? "重新部署 / 修复" : "一键解锁并安装";
 
             if (st.Error != "")
@@ -379,15 +381,10 @@ namespace Cmp30HxAllInOne
                 lblAction.ForeColor = ColRed;
                 lblAction.Text = "Secure Boot 已开启：请先在 BIOS 中关闭 Secure Boot，再安装未签名解锁 EFI。";
             }
-            else if (!st.VbiosSupported)
-            {
-                lblAction.ForeColor = ColRed;
-                lblAction.Text = "VBIOS 不受支持：需要 90.16.58.00.21，当前 " + (string.IsNullOrEmpty(st.VbiosVersion) ? "未知" : st.VbiosVersion) + "。";
-            }
             else
             {
                 lblAction.ForeColor = ColGreen;
-                lblAction.Text = "已就绪：可以一键部署（不会刷写 VBIOS / OTP）。";
+                lblAction.Text = "已就绪：安装时自动提取当前 VBIOS 并重建显示覆盖（不会刷写 VBIOS / OTP）。";
             }
 
             AppendLog("状态: " + device + " | " + st.DriverVersion + " | VBIOS=" + st.VbiosVersion +
@@ -406,6 +403,7 @@ namespace Cmp30HxAllInOne
                          "  • 24 SM 开核（TPC 动态）\n" +
                          "  • NVDEC / NVENC 视频编解码\n" +
                          "  • DP / DVI 显示输出\n\n" +
+                         "安装时会从当前显卡提取运行中的 VBIOS，重建显示覆盖和显示 EFI 的 FWSEC。\n" +
                          "不刷写 SPI/VBIOS，不写 OTP。安装完成后需要重启生效。\n\n是否继续？";
             if (MessageBox.Show(this, msg, "确认部署", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;

@@ -6,9 +6,10 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("CMP 30HX 全功能一键解锁")]
 [assembly: AssemblyDescription("CMP 30HX (TU116) all-in-one unlock: Gen3, ReBAR, SM, NVDEC/NVENC, DP/DVI display")]
 [assembly: AssemblyProduct("CMP30HX-Unlocker-AllInOne")]
-[assembly: AssemblyCompany("Local")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyCompany("CMP30HX-AllInOne contributors")]
+[assembly: AssemblyCopyright("Copyright (C) 2026 CMP30HX-AllInOne contributors")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace Cmp30HxAllInOne
 {
@@ -19,6 +20,12 @@ namespace Cmp30HxAllInOne
         {
             if (args != null)
             {
+                if (args.Length > 0 && string.Equals(args[0], "--vbios-selftest", StringComparison.OrdinalIgnoreCase))
+                {
+                    string outDir = args.Length > 1 ? args[1] : Path.Combine(Environment.CurrentDirectory, "vbios-selftest");
+                    string inputFile = args.Length > 2 ? args[2] : null;
+                    return VbiosSelfTest.Run(outDir, inputFile);
+                }
                 foreach (string arg in args)
                 {
                     if (string.Equals(arg, "--boot-task", StringComparison.OrdinalIgnoreCase) ||

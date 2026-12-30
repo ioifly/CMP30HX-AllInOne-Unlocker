@@ -97,10 +97,6 @@ namespace Cmp30HxAllInOne
                 throw new InvalidOperationException("未检测到 NVIDIA CMP 30HX（10DE:2189）显示设备。请先安装可用的 CMP 30HX 驱动。");
             if (st.SecureBoot)
                 throw new InvalidOperationException("Secure Boot 处于开启状态。旧版解锁 EFI 未签名，必须先关闭 Secure Boot。");
-            if (string.IsNullOrEmpty(st.VbiosVersion))
-                throw new InvalidOperationException("读取不到显卡 VBIOS 版本。请确认 NVIDIA 驱动和 nvidia-smi 正常。");
-            if (!st.VbiosSupported)
-                throw new InvalidOperationException("当前 VBIOS 版本为 " + st.VbiosVersion + "；本工具仅支持 VBIOS 90.16.58.00.21。");
             AppendLog(log, "设备: " + st.DriverDesc + " | 驱动 " + st.DriverVersion + " | VBIOS " + st.VbiosVersion + " | SecureBoot=0");
             AppendLog(log, "当前状态: DisplayActive=" + st.DisplayActive + " BAR1=" + st.Bar1MiB + "MiB " + st.Gen3Status);
 
@@ -109,12 +105,44 @@ namespace Cmp30HxAllInOne
             ExtractAssets(AppPaths.StagingDir);
             string oldEfi = Path.Combine(AppPaths.StagingDir, "old", "CMP30HX.EFI");
             string displayEfi = Path.Combine(AppPaths.StagingDir, "display", "BOOTX64.EFI");
-            string overrideRom = Path.Combine(AppPaths.StagingDir, "display", "display-override.rom");
             if (!File.Exists(oldEfi)) throw new FileNotFoundException("Embedded old CMP30HX EFI missing");
             if (!File.Exists(displayEfi)) throw new FileNotFoundException("Embedded display EFI missing");
-            if (!File.Exists(overrideRom)) throw new FileNotFoundException("Embedded display VBIOS override missing");
-            AppendLog(log, "内嵌资源: old EFI=" + new FileInfo(oldEfi).Length + " B, display EFI=" + new FileInfo(displayEfi).Length +
-                            " B, override=" + new FileInfo(overrideRom).Length + " B");
+            AppendLog(log, "内嵌资源: old EFI=" + new FileInfo(oldEfi).Length + " B, display EFI=" + new FileInfo(displayEfi).Length + " B");
+
+            // Extract the VBIOS the driver is running now, rebuild the display
+            // override from that image, and replace the FWSEC inside the display
+            // EFI with the FWSEC extracted from the same VBIOS.
+            NvVbiosImage nv = NvApiVbios.Read();
+            if (!nv.Success)
+                throw new InvalidOperationException("无法从当前显卡提取 VBIOS（需要驱动提供 NvAPI_GPU_GetVbiosImage）：" + nv.Error);
+            if (nv.Truncated)
+                throw new InvalidOperationException("NVAPI 返回的 VBIOS 镜像可能被截断，已中止部署。");
+            string rawHash = VbiosTools.Sha256Hex(nv.Image);
+            AppendLog(log, "VBIOS 提取: NVAPI running image=" + nv.Image.Length + " B, sha256=" + rawHash +
+                            ", device=10DE:2189, bus=" + nv.BusId);
+
+            string normalizeDetail;
+            byte[] baseOptionRom = VbiosTools.NormalizeOptionRom(nv.Image, out normalizeDetail);
+            AppendLog(log, "VBIOS 镜像: " + normalizeDetail);
+
+            FwsecInfo fwsec = VbiosTools.ExtractFwsec(baseOptionRom);
+            AppendLog(log, "FWSEC 提取: " + fwsec.Details);
+            if (!fwsec.ExpectedMetadata)
+                throw new InvalidOperationException("提取到的 FWSEC 元数据与当前显示 EFI 不兼容；已中止，未写入系统。");
+
+            VbiosBuildInfo build = VbiosTools.BuildDisplayOverride(baseOptionRom);
+            AppendLog(log, "显示覆盖重建: " + build.Details);
+            if (build.AlreadyPatched)
+                AppendLog(log, "提示：NVAPI 提取到的镜像已包含当前显示覆盖；将按幂等方式重建。");
+
+            byte[] displayEfiOriginal = File.ReadAllBytes(displayEfi);
+            string efiPatchDetail;
+            byte[] displayEfiPatched = VbiosTools.PatchDisplayEfiFwsec(displayEfiOriginal, fwsec.Prod, out efiPatchDetail);
+            AppendLog(log, efiPatchDetail);
+            File.WriteAllBytes(displayEfi, displayEfiPatched);
+            string overrideRom = Path.Combine(AppPaths.StagingDir, "display", "display-override-auto.rom");
+            File.WriteAllBytes(overrideRom, build.Output);
+            AppendLog(log, "动态显示覆盖: " + overrideRom + " (" + build.Output.Length + " B, sha256=" + build.OutputSha256 + ")");
 
             string espRoot = PsUtil.MountEsp();
             if (espRoot == null) throw new InvalidOperationException("无法挂载 EFI 系统分区（ESP）。");
@@ -137,6 +165,8 @@ namespace Cmp30HxAllInOne
 
             string backup = BackupConfiguration(st, espRoot, log);
             AppendLog(log, "备份目录: " + backup);
+            SaveVbiosBuildArtifacts(backup, nv.Image, baseOptionRom, build, fwsec,
+                displayEfiOriginal, displayEfiPatched, log);
 
             string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
             if (!string.Equals(self, Path.GetFullPath(AppPaths.InstalledExe), StringComparison.OrdinalIgnoreCase))
@@ -160,7 +190,7 @@ namespace Cmp30HxAllInOne
             DeployEsp(espRoot, opt, oldEfi, displayEfi, log);
             ApplyRegistry(st.ClassKey, overrideRom, opt, log);
             PsUtil.InstallTasks(AppPaths.InstalledExe, AppPaths.Gen3Exe, opt.Gen3, log);
-            WriteConfig(opt, oldSlot, created);
+            WriteConfig(opt, oldSlot, created, build.OptionRomSha256, build.OutputSha256);
 
             UefiBoot.SetBootNext(oldSlot);
             AppendLog(log, "已挂载一次性 BootNext=Boot" + oldSlot.ToString("X4") + "；重启后生效。");
@@ -176,7 +206,7 @@ namespace Cmp30HxAllInOne
             catch (Exception ex) { AppendLog(log, "临时资源清理失败（不影响使用）: " + ex.Message); }
         }
 
-        private static void ExtractAssets(string stagingDir)
+        internal static void ExtractAssets(string stagingDir)
         {
             try
             {
@@ -338,7 +368,7 @@ namespace Cmp30HxAllInOne
             AppendLog(log, "显示/RM 注册表 profile 已写入（含 VBIOS 覆盖 327168 B）。");
         }
 
-        private static void WriteConfig(InstallOptions opt, int oldSlot, bool created)
+        private static void WriteConfig(InstallOptions opt, int oldSlot, bool created, string vbiosBaseSha256, string vbiosOverrideSha256)
         {
             string text = "# CMP30HX All-in-One configuration\r\n" +
                           "version=" + AppPaths.AppVersion + "\r\n" +
@@ -350,8 +380,38 @@ namespace Cmp30HxAllInOne
                           "media=" + (opt.Media ? 1 : 0) + "\r\n" +
                           "old_slot=" + oldSlot.ToString("X4") + "\r\n" +
                           "old_slot_created=" + (created ? 1 : 0) + "\r\n" +
+                          "vbios_source=nvapi\r\n" +
+                          "vbios_base_sha256=" + vbiosBaseSha256 + "\r\n" +
+                          "vbios_override_sha256=" + vbiosOverrideSha256 + "\r\n" +
                           "install_time=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n";
             WriteText(AppPaths.ConfigFile, text);
+        }
+
+        private static void SaveVbiosBuildArtifacts(string backup, byte[] rawImage, byte[] baseOptionRom,
+            VbiosBuildInfo build, FwsecInfo fwsec, byte[] displayEfiOriginal, byte[] displayEfiPatched, Action<string> log)
+        {
+            try
+            {
+                File.WriteAllBytes(Path.Combine(backup, "vbios-nvapi-image.bin"), rawImage);
+                File.WriteAllBytes(Path.Combine(backup, "vbios-option-rom.bin"), baseOptionRom);
+                File.WriteAllBytes(Path.Combine(backup, "display-override-built.rom"), build.Output);
+                File.WriteAllBytes(Path.Combine(backup, "fwsec-prod.bin"), fwsec.Prod);
+                File.WriteAllBytes(Path.Combine(backup, "display-efi-original.efi"), displayEfiOriginal);
+                File.WriteAllBytes(Path.Combine(backup, "display-efi-patched.efi"), displayEfiPatched);
+                string info = "CMP30HX All-in-One " + AppPaths.AppVersion + "\r\n" +
+                              "NVAPI image: " + rawImage.Length + " B, sha256=" + VbiosTools.Sha256Hex(rawImage) + "\r\n" +
+                              "base option ROM: " + baseOptionRom.Length + " B, sha256=" + VbiosTools.Sha256Hex(baseOptionRom) + "\r\n" +
+                              build.Details + "\r\n" +
+                              fwsec.Details + "\r\n" +
+                              "display EFI original sha256=" + VbiosTools.Sha256Hex(displayEfiOriginal) + "\r\n" +
+                              "display EFI patched sha256=" + VbiosTools.Sha256Hex(displayEfiPatched) + "\r\n";
+                WriteText(Path.Combine(backup, "vbios-build-info.txt"), info);
+                AppendLog(log, "VBIOS/FWSEC 重建产物已备份到: " + backup);
+            }
+            catch (Exception ex)
+            {
+                AppendLog(log, "VBIOS 重建产物备份失败（不影响部署）: " + ex.Message);
+            }
         }
 
         public static void Uninstall(Action<string> log)
