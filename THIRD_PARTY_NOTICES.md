@@ -1,0 +1,103 @@
+# Third-Party Notices / 第三方来源与许可
+
+本项目是社区工作的集成。它不是 NVIDIA、ASUS 或 TechPowerUp 的官方产品。  
+本文档说明仓库内第三方组件、来源、用途和许可状态；本项目原创代码的许可证见 [LICENSE](LICENSE)。
+
+> **重要**：下文列出的第三方二进制资产不受本项目 GPL-2.0 许可证覆盖。它们的版权及使用条款仍属于各自作者/权利人。发布/使用前请阅读对应上游条款。
+
+## 1. 旧版 CMP30HX Unlocker v1.1（legacy）
+
+- 仓库：<https://github.com/rommel193911-sudo/cmp30hx-unlocker>
+- 版本：CMP 30HX Unlocker v1.1（TU116-100 / `10de:2189`）
+- 本仓库中的文件：
+  - `assets/old/CMP30HX.EFI`：旧版解锁 EFI（原发布包中的 `payload\BOOTX64.EFI`）
+  - `assets/old/booter_load_tu11x.bin`
+  - `assets/old/fwimage_tu11x.bin`
+  - `assets/old/fwsignature_tu11x.bin`
+  - `assets/old/gsp_boot_desc_tu11x.bin`
+  - `assets/old/gsp_boot_tu11x.bin`
+  - `assets/old/sec2_bl_tu11x.bin`
+  - `assets/old/v67-tu11x-four-plm.bin`
+  - `assets/app.ico`：从旧版 exe 提取的图标
+- 用途：旧版解锁 EFI 链（Gen3、ReBAR、24 SM、NVDEC/NVENC）及单文件 GUI 参考。
+- 许可证状态：**上游 GitHub 仓库未提供 LICENSE 文件**。本项目无法确认其再分发授权；这些二进制按历史兼容性保留并注明出处。若你是原作者/权利人并希望移除，请在本仓库开 Issue。
+- 旧版应用还曾捆绑 TechPowerUp GPU-Z；本项目同样保留了该工具（见第 9 节）。旧版应用的背景音乐未使用。
+
+## 2. wen111222333/cmp30hx-display-unlock
+
+- 仓库：<https://github.com/wen111222333/cmp30hx-display-unlock>
+- 许可：**GPL-2.0**（上游 `LICENSE`；本仓库 `third_party/cmp30hx-display-unlock/` 中保留源码副本）
+- 本项目使用的成果：
+  - `assets/display/BOOTX64.EFI`：由该仓库的显示解锁补丁在本地构建的显示 EFI；
+  - `assets/display/display-override.rom`：对应 VBIOS `90.16.58.00.21` 的 327,168 字节显示覆盖 ROM（由该仓库方法生成）；
+  - `assets/tools/Gen3Set.exe`：该仓库 `tools/gen3set` 构建的 Gen3 设置工具；
+  - 显示 fuse-shadow、显示/RM 注册表 profile、NOFLR 链路和安装/验证逻辑研究。
+- 上游源码副本位于 `third_party/cmp30hx-display-unlock/`（不含 NVIDIA 固件输入；构建方法见其 `efi/README.md`）。
+- 说明：本项目使用的显示 EFI 是本机重建版（`544,768 B`，SHA-256 `AE77228C…`）；上游测试二进制与本地重建的 PE 头时间戳可能不同。
+
+## 3. physicsdolphin/nv-uefi-unlocker
+
+- 仓库：<https://github.com/physicsdolphin/nv-uefi-unlocker>
+- 许可：**GPL-2.0**
+- 采用为 UEFI 事务引擎、TU116 booter/payload 资产链和显示阶段参考；旧版解锁 EFI 与显示 EFI 的构建依赖它。
+- 上游源码/发行版：<https://github.com/physicsdolphin/nv-uefi-unlocker/releases>。
+
+## 4. Cyridd/cmpunlocker
+
+- 仓库：<https://github.com/Cyridd/cmpunlocker>
+- 许可：**MIT**（原始版权声明见 `assets/licenses/cmpunlocker-MIT.txt`）
+- 用途：显示 EFI 的 Rust 基线（上游提交 `dcdf63d9bce3000fe796f1b6d14155a44da5049d`）、`\\.\NvAdminDevice` / RM escape 协议参考。
+- 源码副本：`third_party/cmpunlocker-upstream-dcdf63d/`（仅源文件，已去掉固件二进制）。
+
+## 5. cat3399/cmp40hx-display-unlock
+
+- 仓库：<https://github.com/cat3399/cmp40hx-display-unlock>
+- 用途：显示解锁 fuse-shadow 设计、显示/RM profile 键研究、显示表与 40HX 显示研究。
+- 上游许可声明：显示仓库第三方声明中标为 MIT；许可证副本见 `assets/licenses/cat3399-MIT.txt`。
+
+## 6. chenxluo/tu102-22g-uefi-unlock
+
+- 仓库：<https://github.com/chenxluo/tu102-22g-uefi-unlock>
+- 许可：**MIT**（许可证副本见 `assets/licenses/chenxluo-MIT.txt`）
+- 用途：显示仓库的 FWSEC 提取脚本来源。
+
+## 7. pw066750-dotcom/cmp30hx-tu116-unlock
+
+- 仓库：<https://github.com/pw066750-dotcom/cmp30hx-tu116-unlock>
+- 用途：早期 ASUS CMP 30HX TU116 易失性解锁/资产提取研究，是显示解锁项目的前作。未直接打包其二进制。
+
+## 8. 驱动相关项目（不随本仓库分发）
+
+- [dartraiden/NVIDIA-patcher](https://github.com/dartraiden/NVIDIA-patcher)：官方 NVIDIA 驱动修改参考；本项目**不包含** NVIDIA 驱动包或补丁文件。上游仓库未检测到 LICENSE 文件。
+- [RainCandyTech 驱动](https://github.com/orgs/RainCandyTech/discussions/2)：本机验证时使用的 CMP 30HX 修改版驱动来源；本项目**不包含**驱动。
+- 软件 v1.0.1 已移除驱动版本检查/警告；实际驱动兼容性由驱动本身决定。
+
+## 9. TechPowerUp GPU-Z
+
+- 官方页面：<https://www.techpowerup.com/gpuz/>
+- 本仓库文件：`assets/tools/GPU-Z.exe`（来自旧版 CMP30HXUnlocker v1.1 发布包，未修改）。
+- 许可说明：GPU-Z 对个人和商业使用免费，但不得作为**商业产品**的一部分再分发。本项目是非商业开放源码项目；实际许可以 TechPowerUp 官方页面为准。GPU-Z 的商标/版权归 TechPowerUp 所有。
+
+## 10. NVIDIA 固件与 VBIOS 数据
+
+解锁必须在启动阶段使用 TU116 GSP/FWSEC/Booter、VBIOS Option ROM 等固件切片；它们来自 GPU 厂商驱动/VBIOS，版权归 NVIDIA 及其许可方。本项目不声称拥有这些固件；使用本项目不构成 NVIDIA 授权。请只在你自己拥有/获授权的硬件上使用，并自行评估 EULA/当地法律。
+
+## 11. 运行时环境
+
+- 编译：Microsoft .NET Framework 4.x `csc.exe`（Windows 自带）。
+- 运行：Windows 10/11、.NET Framework 4.x、Windows PowerShell（用于挂载 ESP 与注册计划任务）。
+- 这些系统组件不随本仓库再分发。
+
+## 许可文件索引
+
+- `LICENSE`：本项目原创代码/文档的 GPL-2.0。
+- `assets/licenses/LICENSE-display-repo-GPL-2.0.txt`：显示解锁仓库 GPL-2.0。
+- `assets/licenses/nv-uefi-unlocker-GPL-2.0.txt`：nv-uefi-unlocker GPL-2.0。
+- `assets/licenses/cmpunlocker-MIT.txt`：cmpunlocker MIT。
+- `assets/licenses/cat3399-MIT.txt`：cat3399 MIT 声明。
+- `assets/licenses/chenxluo-MIT.txt`：chenxluo MIT。
+- `assets/licenses/THIRD_PARTY_NOTICES-display-repo.md`：显示解锁仓库的第三方声明原文。
+
+## 来源可获取性与移除请求
+
+对于 GPL-2.0 组件，本项目在 `third_party/` 中提供可再分发的上游源码副本，并在 README 中给出上游链接。旧版 CMP30HXUnlocker 的附件和 GPU-Z 并不是本项目原创；若其权利人认为当前再分发不合适，请开 Issue 说明文件/权利依据，我们会移除或替换对应资产。

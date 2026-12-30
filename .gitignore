@@ -1,0 +1,19 @@
+# build outputs and local test artifacts
+/dist/
+/build/
+/staging/
+/testlog/
+/testlog2/
+/preview/
+/post-v101/
+/postreboot-final/
+/postreboot/
+/backup/
+/pre-app-backup/
+
+# local toolchains
+/.tools/
+/vendor/
+/.vs/
+/bin/
+/obj/

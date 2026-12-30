@@ -1,0 +1,583 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+namespace Cmp30HxAllInOne
+{
+    internal sealed class MainForm : Form
+    {
+        private readonly Color ColBg = Color.FromArgb(20, 22, 27);
+        private readonly Color ColPanel = Color.FromArgb(29, 32, 39);
+        private readonly Color ColText = Color.FromArgb(228, 232, 238);
+        private readonly Color ColDim = Color.FromArgb(150, 158, 170);
+        private readonly Color ColAccent = Color.FromArgb(255, 145, 50);
+        private readonly Color ColGreen = Color.FromArgb(70, 200, 125);
+        private readonly Color ColRed = Color.FromArgb(238, 92, 82);
+        private readonly Color ColButton = Color.FromArgb(45, 50, 60);
+        private readonly float _scale;
+
+        private Label lblDevice;
+        private Label lblDriver;
+        private Label lblState;
+        private Label lblEfi;
+        private Label lblAction;
+        private Label lblNote;
+        private CheckBox chkGen3;
+        private CheckBox chkRebar;
+        private CheckBox chkSm;
+        private CheckBox chkMedia;
+        private CheckBox chkDisplay;
+        private Button btnInstall;
+        private Button btnRefresh;
+        private Button btnGpuZ;
+        private Button btnUninstall;
+        private Button btnReboot;
+        private Button btnOpenLog;
+        private TextBox logBox;
+        private ToolTip toolTip;
+
+        private bool _busy;
+        private bool _statusBusy;
+        private bool _installAllowed;
+        private SystemStatus _lastStatus;
+
+        private int S(int value)
+        {
+            return (int)Math.Round(value * _scale);
+        }
+
+        private Point Pt(int x, int y)
+        {
+            return new Point(S(x), S(y));
+        }
+
+        private Size Sz(int w, int h)
+        {
+            return new Size(S(w), S(h));
+        }
+
+        public MainForm()
+        {
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+            {
+                _scale = g.DpiX / 96f;
+            }
+            Text = "CMP 30HX 全功能一键解锁 v" + AppPaths.AppVersion;
+            ClientSize = Sz(900, 670);
+            StartPosition = FormStartPosition.CenterScreen;
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            BackColor = ColBg;
+            ForeColor = ColText;
+            Font = new Font("Microsoft YaHei UI", 9.5f);
+            AutoScaleMode = AutoScaleMode.None;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+
+            Panel accent = new Panel();
+            accent.BackColor = ColAccent;
+            accent.Location = new Point(0, 0);
+            accent.Size = Sz(900, 4);
+            Controls.Add(accent);
+
+            Label title = new Label();
+            title.Text = "CMP 30HX 全功能一键解锁";
+            title.Font = new Font("Microsoft YaHei UI", 18f, FontStyle.Bold);
+            title.AutoSize = true;
+            title.ForeColor = ColAccent;
+            title.Location = Pt(24, 14);
+            Controls.Add(title);
+
+            Label sub = new Label();
+            sub.Text = "TU116 · 10DE:2189 · VBIOS 90.16.58.00.21 · PCIe Gen3 / 8 GiB ReBAR / 24 SM 开核 / NVDEC+NVENC / DP+DVI 显示输出";
+            sub.AutoSize = true;
+            sub.ForeColor = ColDim;
+            sub.Location = Pt(26, 50);
+            Controls.Add(sub);
+
+            GroupBox statusGroup = new GroupBox();
+            statusGroup.Text = "设备与状态";
+            statusGroup.ForeColor = ColText;
+            statusGroup.BackColor = ColPanel;
+            statusGroup.Location = Pt(24, 86);
+            statusGroup.Size = Sz(852, 126);
+            Controls.Add(statusGroup);
+
+            lblDevice = MakeStatusLabel(16, 24, 820, 20);
+            lblDriver = MakeStatusLabel(16, 46, 820, 20);
+            lblState = MakeStatusLabel(16, 68, 820, 20);
+            lblEfi = MakeStatusLabel(16, 90, 820, 20);
+            statusGroup.Controls.Add(lblDevice);
+            statusGroup.Controls.Add(lblDriver);
+            statusGroup.Controls.Add(lblState);
+            statusGroup.Controls.Add(lblEfi);
+
+            GroupBox featureGroup = new GroupBox();
+            featureGroup.Text = "解锁功能";
+            featureGroup.ForeColor = ColText;
+            featureGroup.BackColor = ColPanel;
+            featureGroup.Location = Pt(24, 222);
+            featureGroup.Size = Sz(852, 172);
+            Controls.Add(featureGroup);
+
+            chkGen3 = MakeCheckBox("PCIe Gen3 x16 链路解锁", 22, 28);
+            chkRebar = MakeCheckBox("8 GiB ReBAR", 430, 28);
+            chkSm = MakeCheckBox("24 SM 开核（TPC 动态解锁）", 22, 60);
+            chkMedia = MakeCheckBox("NVDEC / NVENC 视频编解码", 430, 60);
+            chkDisplay = MakeCheckBox("DP / DVI 显示输出解锁", 22, 92);
+            chkGen3.Checked = true;
+            chkRebar.Checked = true;
+            chkSm.Checked = true;
+            chkMedia.Checked = true;
+            chkDisplay.Checked = true;
+            // These three are included by the display EFI and cannot be deselected.
+            // Keep them enabled with AutoCheck=false so the check marks remain clearly visible.
+            chkSm.AutoCheck = false;
+            chkMedia.AutoCheck = false;
+            chkDisplay.AutoCheck = false;
+            chkSm.ForeColor = ColGreen;
+            chkMedia.ForeColor = ColGreen;
+            chkDisplay.ForeColor = ColGreen;
+            featureGroup.Controls.Add(chkGen3);
+            featureGroup.Controls.Add(chkRebar);
+            featureGroup.Controls.Add(chkSm);
+            featureGroup.Controls.Add(chkMedia);
+            featureGroup.Controls.Add(chkDisplay);
+
+            lblNote = new Label();
+            lblNote.Text = "显示解锁的 EFI 会同时启用 24 SM 与 NVDEC/NVENC；绿色三项为固定启用（点击不会取消），Gen3 / ReBAR 可切换。";
+            lblNote.ForeColor = ColDim;
+            lblNote.AutoSize = false;
+            lblNote.Location = Pt(22, 130);
+            lblNote.Size = Sz(800, 30);
+            featureGroup.Controls.Add(lblNote);
+
+            btnInstall = MakeButton("一键解锁并安装", 24, 404, 225, 44, ColAccent, Color.White, true);
+            btnRefresh = MakeButton("刷新状态", 264, 407, 115, 38, ColButton, ColText, false);
+            btnGpuZ = MakeButton("打开 GPU-Z", 388, 407, 115, 38, ColButton, ColText, false);
+            btnUninstall = MakeButton("卸载 / 清理", 514, 407, 130, 38, ColButton, ColText, false);
+            btnReboot = MakeButton("重启电脑", 652, 407, 105, 38, ColButton, ColText, false);
+            btnOpenLog = MakeButton("打开日志", 766, 407, 105, 38, ColButton, ColText, false);
+            Controls.Add(btnInstall);
+            Controls.Add(btnRefresh);
+            Controls.Add(btnGpuZ);
+            Controls.Add(btnUninstall);
+            Controls.Add(btnReboot);
+            Controls.Add(btnOpenLog);
+
+            lblAction = new Label();
+            lblAction.Text = "正在初始化...";
+            lblAction.ForeColor = ColDim;
+            lblAction.AutoSize = false;
+            lblAction.Location = Pt(24, 456);
+            lblAction.Size = Sz(852, 22);
+            lblAction.AutoEllipsis = true;
+            Controls.Add(lblAction);
+
+            logBox = new TextBox();
+            logBox.Multiline = true;
+            logBox.ReadOnly = true;
+            logBox.ScrollBars = ScrollBars.Both;
+            logBox.WordWrap = false;
+            logBox.Font = new Font("Consolas", 9f);
+            logBox.BackColor = Color.FromArgb(12, 14, 18);
+            logBox.ForeColor = Color.FromArgb(215, 220, 228);
+            logBox.BorderStyle = BorderStyle.FixedSingle;
+            logBox.Location = Pt(24, 482);
+            logBox.Size = Sz(852, 154);
+            Controls.Add(logBox);
+
+            Label footer = new Label();
+            footer.Text = "不刷写 SPI / VBIOS，不写 OTP，不修改驱动文件。需已安装可用的 CMP 30HX 驱动，不限驱动版本。";
+            footer.ForeColor = ColDim;
+            footer.AutoSize = true;
+            footer.Location = Pt(24, 642);
+            Controls.Add(footer);
+
+            toolTip = new ToolTip();
+            toolTip.SetToolTip(chkGen3, "由旧版解锁 EFI 提供 Gen3 能力；关闭则不写入 Gen3 marker，也不注册 Gen3Set 任务。");
+            toolTip.SetToolTip(chkRebar, "由旧版解锁 EFI 放置 8 GiB BAR1；关闭则不写入 ReBAR marker。");
+            toolTip.SetToolTip(chkSm, "显示解锁的 EFI fuse 阶段会同时启用 24 SM；固定启用（点击不会取消）。");
+            toolTip.SetToolTip(chkMedia, "显示解锁的 EFI 同时解锁 NVDEC/NVENC；固定启用（点击不会取消）。");
+            toolTip.SetToolTip(chkDisplay, "DP（J1）/ DVI（J5）显示输出；固定启用（点击不会取消）。");
+
+            btnInstall.Click += delegate { OnInstall(); };
+            btnRefresh.Click += delegate { RefreshStatus(); };
+            btnGpuZ.Click += delegate { OnOpenGpuZ(); };
+            btnUninstall.Click += delegate { OnUninstall(); };
+            btnReboot.Click += delegate { OnReboot(); };
+            btnOpenLog.Click += delegate { OnOpenLog(); };
+            FormClosing += OnFormClosing;
+            Shown += delegate { RefreshStatus(); };
+
+            AppendLog("CMP 30HX 全功能一键解锁 v" + AppPaths.AppVersion);
+            AppendLog("参考 CMP30HXUnlocker v1.1 的单文件图形化部署方式；显示解锁部分基于 CMP 30HX display unlock。");
+            AppendLog("请先确认已安装可用的 CMP 30HX 驱动，并关闭 Secure Boot。");
+        }
+
+        private Label MakeStatusLabel(int x, int y, int w, int h)
+        {
+            Label l = new Label();
+            l.AutoSize = false;
+            l.AutoEllipsis = true;
+            l.Location = Pt(x, y);
+            l.Size = Sz(w, h);
+            l.ForeColor = ColDim;
+            l.Font = new Font("Microsoft YaHei UI", 9.5f);
+            return l;
+        }
+
+        private CheckBox MakeCheckBox(string text, int x, int y)
+        {
+            CheckBox c = new CheckBox();
+            c.Text = text;
+            c.AutoSize = true;
+            c.ForeColor = ColText;
+            c.BackColor = ColPanel;
+            c.Location = Pt(x, y);
+            return c;
+        }
+
+        private Button MakeButton(string text, int x, int y, int w, int h, Color back, Color fore, bool bold)
+        {
+            Button b = new Button();
+            b.Text = text;
+            b.Location = Pt(x, y);
+            b.Size = Sz(w, h);
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderSize = 0;
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(Math.Min(255, back.R + 25), Math.Min(255, back.G + 25), Math.Min(255, back.B + 25));
+            b.BackColor = back;
+            b.ForeColor = fore;
+            b.Font = new Font("Microsoft YaHei UI", bold ? 10.5f : 9.5f, bold ? FontStyle.Bold : FontStyle.Regular);
+            b.UseVisualStyleBackColor = false;
+            return b;
+        }
+
+        private void AppendLog(string message)
+        {
+            if (logBox == null || logBox.IsDisposed) return;
+            try
+            {
+                logBox.AppendText("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + message + "\r\n");
+                logBox.SelectionStart = logBox.TextLength;
+                logBox.ScrollToCaret();
+            }
+            catch { }
+        }
+
+        private void LogFromWorker(string message)
+        {
+            try
+            {
+                if (IsHandleCreated && !IsDisposed)
+                    BeginInvoke(new Action(delegate { AppendLog(message); }));
+            }
+            catch { }
+        }
+
+        private void UpdateButtons()
+        {
+            if (btnInstall == null) return;
+            btnInstall.Enabled = _installAllowed && !_busy && !_statusBusy;
+            btnRefresh.Enabled = !_busy && !_statusBusy;
+            btnUninstall.Enabled = !_busy && !_statusBusy;
+            btnGpuZ.Enabled = !_busy;
+            btnReboot.Enabled = !_busy;
+            chkGen3.Enabled = !_busy && !_statusBusy;
+            chkRebar.Enabled = !_busy && !_statusBusy;
+        }
+
+        private void RefreshStatus()
+        {
+            if (_busy || _statusBusy) return;
+            _statusBusy = true;
+            _installAllowed = false;
+            UpdateButtons();
+            lblAction.ForeColor = ColDim;
+            lblAction.Text = "正在检测设备状态...";
+            BackgroundWorker bw = new BackgroundWorker();
+            bw.DoWork += delegate(object s, DoWorkEventArgs e) { e.Result = GpuTools.Detect(); };
+            bw.RunWorkerCompleted += delegate(object s, RunWorkerCompletedEventArgs e)
+            {
+                _statusBusy = false;
+                if (e.Error != null)
+                {
+                    lblAction.ForeColor = ColRed;
+                    lblAction.Text = "状态检测失败: " + e.Error.Message;
+                    AppendLog("状态检测失败: " + e.Error.Message);
+                }
+                else
+                {
+                    SystemStatus st = e.Result as SystemStatus;
+                    if (st != null) UpdateStatus(st);
+                }
+                UpdateButtons();
+            };
+            bw.RunWorkerAsync();
+        }
+
+        private static string Gen3Text(string status)
+        {
+            if (string.IsNullOrEmpty(status)) return "未知";
+            Match cur = Regex.Match(status, @"cur=(Gen\d)", RegexOptions.IgnoreCase);
+            Match max = Regex.Match(status, @"max=(Gen\d)", RegexOptions.IgnoreCase);
+            Match cap = Regex.Match(status, @"cap=(Gen\d)", RegexOptions.IgnoreCase);
+            if (cur.Success && cur.Groups[1].Value.Equals("Gen3", StringComparison.OrdinalIgnoreCase)) return "Gen3 x16";
+            if (cur.Success && cur.Groups[1].Value.Equals("Gen2", StringComparison.OrdinalIgnoreCase)) return "Gen2 x16";
+            bool capable = (max.Success && max.Groups[1].Value.Equals("Gen3", StringComparison.OrdinalIgnoreCase)) ||
+                           (cap.Success && cap.Groups[1].Value.Equals("Gen3", StringComparison.OrdinalIgnoreCase));
+            if (capable) return "已解锁，当前 Gen1";
+            return "Gen1（未解锁）";
+        }
+
+        private void UpdateStatus(SystemStatus st)
+        {
+            _lastStatus = st;
+            if (st == null) return;
+            string device = string.IsNullOrEmpty(st.DriverDesc) ? "未检测到" : st.DriverDesc;
+            lblDevice.Text = "设备: " + device + "  |  VBIOS: " + (string.IsNullOrEmpty(st.VbiosVersion) ? "?" : st.VbiosVersion) +
+                             (st.GpuFound ? "  |  PCI 10DE:2189" : "");
+            lblDevice.ForeColor = st.GpuFound ? ColText : ColRed;
+
+            lblDriver.Text = "驱动: " + (string.IsNullOrEmpty(st.DriverVersion) ? "未检测" : st.DriverVersion) +
+                             "  |  " + (string.IsNullOrEmpty(st.ProviderName) ? "?" : st.ProviderName) +
+                             "  |  " + (string.IsNullOrEmpty(st.InfPath) ? "?" : st.InfPath);
+            lblDriver.ForeColor = string.IsNullOrEmpty(st.DriverVersion) ? ColRed : ColText;
+
+            string rebar = st.Bar1MiB == 8192 ? "8 GiB" : (st.Bar1MiB >= 0 ? st.Bar1MiB + " MiB" : "?");
+            lblState.Text = "显示: " + (st.DisplayActive ? "Enabled" : "Disabled") +
+                            "  |  显示器: " + (st.DisplayAttached ? "Yes" : "No") +
+                            "  |  ReBAR: " + rebar +
+                            "  |  PCIe: " + Gen3Text(st.Gen3Status);
+            bool allGood = st.DisplayActive && st.DisplayAttached && st.Bar1MiB == 8192 &&
+                           st.Gen3Status.IndexOf("cur=Gen3", StringComparison.OrdinalIgnoreCase) >= 0;
+            lblState.ForeColor = allGood ? ColGreen : ColText;
+
+            lblEfi.Text = "EFI: " + (string.IsNullOrEmpty(st.EfiSummary) ? "无日志 / 未部署" : st.EfiSummary) +
+                          "  |  " + (st.ToolInstalled ? "解锁已部署" : "未部署");
+            lblEfi.ForeColor = (st.EfiSummary.IndexOf("sms=24", StringComparison.OrdinalIgnoreCase) >= 0) ? ColGreen : ColDim;
+
+            _installAllowed = st.GpuFound && st.VbiosSupported && !st.SecureBoot && !string.IsNullOrEmpty(st.ClassKey);
+            btnInstall.Text = st.ToolInstalled ? "重新部署 / 修复" : "一键解锁并安装";
+
+            if (st.Error != "")
+            {
+                lblAction.ForeColor = ColRed;
+                lblAction.Text = "检测异常: " + st.Error;
+            }
+            else if (!st.GpuFound)
+            {
+                lblAction.ForeColor = ColRed;
+                lblAction.Text = "未检测到 CMP 30HX（10DE:2189）设备。";
+            }
+            else if (st.SecureBoot)
+            {
+                lblAction.ForeColor = ColRed;
+                lblAction.Text = "Secure Boot 已开启：请先在 BIOS 中关闭 Secure Boot，再安装未签名解锁 EFI。";
+            }
+            else if (!st.VbiosSupported)
+            {
+                lblAction.ForeColor = ColRed;
+                lblAction.Text = "VBIOS 不受支持：需要 90.16.58.00.21，当前 " + (string.IsNullOrEmpty(st.VbiosVersion) ? "未知" : st.VbiosVersion) + "。";
+            }
+            else
+            {
+                lblAction.ForeColor = ColGreen;
+                lblAction.Text = "已就绪：可以一键部署（不会刷写 VBIOS / OTP）。";
+            }
+
+            AppendLog("状态: " + device + " | " + st.DriverVersion + " | VBIOS=" + st.VbiosVersion +
+                      " | Display=" + st.DisplayActive + " | BAR1=" + rebar +
+                      " | " + Gen3Text(st.Gen3Status) +
+                      (string.IsNullOrEmpty(st.EfiSummary) ? "" : " | " + st.EfiSummary));
+            UpdateButtons();
+        }
+
+        private void OnInstall()
+        {
+            if (_busy || _statusBusy || !_installAllowed) return;
+            string msg = "将部署：\n" +
+                         "  • PCIe Gen3 x16\n" +
+                         "  • 8 GiB ReBAR\n" +
+                         "  • 24 SM 开核（TPC 动态）\n" +
+                         "  • NVDEC / NVENC 视频编解码\n" +
+                         "  • DP / DVI 显示输出\n\n" +
+                         "不刷写 SPI/VBIOS，不写 OTP。安装完成后需要重启生效。\n\n是否继续？";
+            if (MessageBox.Show(this, msg, "确认部署", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
+            InstallOptions opt = new InstallOptions();
+            opt.Gen3 = chkGen3.Checked;
+            opt.ReBar = chkRebar.Checked;
+            opt.Sm = true;
+            opt.Media = true;
+            opt.Display = true;
+
+            _busy = true;
+            UpdateButtons();
+            lblAction.ForeColor = ColAccent;
+            lblAction.Text = "正在部署，请稍候...";
+            AppendLog("========== 开始部署 ==========");
+            BackgroundWorker bw = new BackgroundWorker();
+            bw.DoWork += delegate(object s, DoWorkEventArgs e)
+            {
+                try { Installer.Install(opt, LogFromWorker); e.Result = null; }
+                catch (Exception ex) { e.Result = ex; }
+            };
+            bw.RunWorkerCompleted += delegate(object s, RunWorkerCompletedEventArgs e)
+            {
+                _busy = false;
+                UpdateButtons();
+                Exception ex = e.Result as Exception;
+                if (ex != null)
+                {
+                    AppendLog("部署失败: " + ex.Message);
+                    lblAction.ForeColor = ColRed;
+                    lblAction.Text = "部署失败: " + ex.Message;
+                    MessageBox.Show(this, "部署失败：\n\n" + ex.Message + "\n\n详细信息已写入日志。", "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                else
+                {
+                    AppendLog("========== 部署完成，等待重启生效 ==========");
+                    lblAction.ForeColor = ColGreen;
+                    lblAction.Text = "部署完成，重启后生效。";
+                    if (MessageBox.Show(this, "部署完成。重启后解锁生效（Gen3 / ReBAR / 开核 / 视频 / 显示输出）。\n\n现在重启吗？", "CMP 30HX", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    {
+                        RebootNow();
+                        return;
+                    }
+                }
+                RefreshStatus();
+            };
+            bw.RunWorkerAsync();
+        }
+
+        private void OnUninstall()
+        {
+            if (_busy || _statusBusy) return;
+            string msg = "将清理本工具：\n" +
+                         "  • 移除 CMP30HX-ChainBootNext / CMP30HX-Gen3Speed 启动任务\n" +
+                         "  • 移除旧版 CMP30HX Unlock 固件启动项并从 BootOrder 删除\n" +
+                         "  • 删除 ESP 上的解锁 EFI、载荷、marker、tx.ini、chain-target\n" +
+                         "  • 移除显示/RM 注册表 profile 与 vbios 覆盖\n" +
+                         "  • 下次启动回退 Windows Boot Manager\n\n" +
+                         "注意：这会移除当前显示、Gen3、ReBAR 等解锁；备份和日志保留在安装目录。\n\n是否继续？";
+            if (MessageBox.Show(this, msg, "确认卸载 / 清理", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+
+            _busy = true;
+            UpdateButtons();
+            lblAction.ForeColor = ColAccent;
+            lblAction.Text = "正在清理...";
+            AppendLog("========== 开始卸载 / 清理 ==========");
+            BackgroundWorker bw = new BackgroundWorker();
+            bw.DoWork += delegate(object s, DoWorkEventArgs e)
+            {
+                try { Installer.Uninstall(LogFromWorker); e.Result = null; }
+                catch (Exception ex) { e.Result = ex; }
+            };
+            bw.RunWorkerCompleted += delegate(object s, RunWorkerCompletedEventArgs e)
+            {
+                _busy = false;
+                UpdateButtons();
+                Exception ex = e.Result as Exception;
+                if (ex != null)
+                {
+                    AppendLog("清理失败: " + ex.Message);
+                    lblAction.ForeColor = ColRed;
+                    lblAction.Text = "清理失败: " + ex.Message;
+                    MessageBox.Show(this, "清理失败：\n\n" + ex.Message, "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                else
+                {
+                    AppendLog("========== 清理完成，重启后回到普通 Windows 启动 ==========");
+                    lblAction.ForeColor = ColGreen;
+                    lblAction.Text = "清理完成，重启后回到 Windows 启动。";
+                    if (MessageBox.Show(this, "清理完成。是否需要重启电脑？", "CMP 30HX", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    {
+                        RebootNow();
+                        return;
+                    }
+                }
+                RefreshStatus();
+            };
+            bw.RunWorkerAsync();
+        }
+
+        private void OnOpenGpuZ()
+        {
+            try
+            {
+                if (!File.Exists(AppPaths.GpuZExe))
+                {
+                    MessageBox.Show(this, "GPU-Z 尚未释放。请先点击“一键解锁并安装”部署一次。\n\n" + AppPaths.GpuZExe,
+                        "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = AppPaths.GpuZExe;
+                psi.WorkingDirectory = AppPaths.InstallDir;
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "无法启动 GPU-Z：" + ex.Message, "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void OnOpenLog()
+        {
+            try
+            {
+                if (!File.Exists(AppPaths.InstallLog))
+                {
+                    MessageBox.Show(this, "还没有日志文件。", "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                Process.Start("notepad.exe", AppPaths.InstallLog);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "无法打开日志：" + ex.Message, "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void OnReboot()
+        {
+            if (_busy) return;
+            if (MessageBox.Show(this, "确定现在重启电脑吗？", "CMP 30HX", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                RebootNow();
+        }
+
+        private void RebootNow()
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("shutdown.exe", "/r /t 5 /c \"CMP 30HX unlock\"");
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                Process.Start(psi);
+                lblAction.Text = "5 秒后重启...";
+                btnReboot.Enabled = false;
+                btnInstall.Enabled = false;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "无法执行重启：" + ex.Message + "\n请手动重启。", "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void OnFormClosing(object sender, FormClosingEventArgs e)
+        {
+            if (_busy)
+            {
+                MessageBox.Show(this, "正在执行部署/清理操作，请等待完成后再关闭。", "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                e.Cancel = true;
+            }
+        }
+    }
+}
