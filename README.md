@@ -1,10 +1,12 @@
 # CMP 30HX 全功能一键解锁 (CMP 30HX All-in-One Unlocker)
 
-面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署；v1.2.0 起可在 GUI 中制作 U 盘启动/救援盘；v1.3.0 起可检测 40HX/P104 解锁软件残留并清除/还原冲突，卸载会清除本项目的全部文件和系统改动。
+面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署；v1.2.0 起可在 GUI 中制作 U 盘启动/救援盘；v1.3.0 起可检测 40HX/P104 解锁软件残留并清除/还原冲突，卸载会清除本项目的全部文件和系统改动；v1.4.0 起 24 SM、视频编解码和显示输出也改为可独立取消。
 
 v1.2.0 的 **U 盘启动/救援盘** 会把当前解锁 EFI 链、按当前 VBIOS 重建的显示解锁 EFI，以及由 Windows `bcdboot /s` 生成的 Windows Boot Manager/BCD 写入 U 盘。制作过程不新增或删除固件启动项，也不改写内部 ESP 的启动链。
 
 v1.3.0 的 **冲突检测** 会扫描 UEFI 启动项、ESP 文件、计划任务、服务、启动注册表值、ProgramData、程序目录和运行中的进程，检测 40HX（cmpunlocker Windows 工具）和 P104 系列（P104Unlock、P104Gen2x4、P2UNLOCK 等）解锁软件残留；清除前自动备份，可还原上次清理。**卸载 / 清理** 会删除安装目录、全部任务、所有 CMP30HX 固件启动项、ESP 项目文件、显示/RM 注册表 profile、旧版显示安装器目录、日志和备份，并自删除安装目录。
+
+v1.4.0 的 **功能开关** 让 24 SM（TPC 动态）、NVDEC/NVENC 和 DP/DVI 显示输出可以像 Gen3/ReBAR 一样分别取消。三个位写入 `\EFI\30HX\FEATURES.CFG`，同时与旧 EFI 的 TPC/media marker 同步；显示输出关闭时显示 EFI 跳过显示阶段，安装器不写入 VBIOS 覆盖和显示专用 RM 配置，但保留 CPU-RM/GSP-off 与 Gen3 设置。关闭显示输出后 30HX 不点亮显示器，必须使用核显或第二显卡。
 
 **v1.1.0 起不再检查、也不使用固定的 VBIOS 版本/覆盖文件**：安装时通过 `NvAPI_GPU_GetVbiosImage` 从当前显卡提取正在运行的 VBIOS 镜像，用该镜像重建显示 VBIOS 覆盖，并从同一镜像提取 FWSEC 写入显示 EFI。原厂运行镜像链可能比完整 Option ROM 少末尾 0xFF 填充（本机实测 326,656 B）；v1.1.1 会自动补齐到 327,168 B。整个过程不刷写 SPI/VBIOS、不写 OTP。
 
@@ -13,15 +15,25 @@ v1.3.0 的 **冲突检测** 会扫描 UEFI 启动项、ESP 文件、计划任务
 
 > 社区实验项目，与 NVIDIA、ASUS、TechPowerUp 无关联。解锁方式是不刷写 SPI/VBIOS、不写 OTP 的易失式 fuse-shadow 解锁，但仍有硬件/驱动/保修及使用条款风险，请阅读文末免责声明。
 
-![界面预览（v1.3.0，150% DPI；安装后尚未重启时 EFI 日志尚未生成）](docs/images/screenshot.png)
+![界面预览（v1.4.0 全开状态；重启后 EFI 日志显示 sms=24、display=ready）](docs/images/screenshot.png)
+
+![三个功能可独立取消的勾选示例（上方运行状态仍为当前已部署的全开状态，勾选变化在重新部署后生效）](docs/images/options.png)
 
 ![40HX / P104 解锁软件冲突检测（本机实际扫描结果：仅发现 P104Unlock 的 PSeriesUnlockNative 状态备份）](docs/images/conflict.png)
 
 ## 当前版本
 
-- 版本：**v1.3.0**
+- 版本：**v1.4.0**
 - 单文件：`CMP30HX-Unlocker-AllInOne.exe`
 - 图形界面：中文 WinForms（Windows 自带 .NET Framework 4.x / PowerShell）
+- v1.4.0 变更：
+  - 24 SM 开核（TPC 动态）、NVDEC/NVENC、DP/DVI 显示输出改为可独立取消（默认仍全部开启）；
+  - 显示 EFI 增加运行时功能开关（`\EFI\30HX\FEATURES.CFG`）；旧 EFI 的 TPC/media marker 与开关同步；
+  - 显示输出关闭时跳过显示 EFI 的 TU116 显示阶段，不写入 VBIOS 覆盖与显示专用 RM profile；保留 CPU-RM/GSP-off 和 Gen3 设置；
+  - GUI 五项功能均可取消；启动时从 `config.ini` 读取已部署的勾选状态；关闭显示输出时会提示必须使用核显或第二显卡；
+  - 显示 EFI 改为从源码重建的带开关版本，FWSEC 基准段改为按内容定位，不再依赖固定文件偏移；
+  - U 盘救援盘同样采用主界面当前勾选并写入 `\EFI\30HX\FEATURES.CFG`；
+  - 在本机完成“关闭 24 SM/视频（显示开启）”、“关闭显示（24 SM/视频开启）”和最终全开状态的实机重启验证；最终安装后的 EFI/配置为全开，详细结果见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
 - v1.3.0 变更：
   - 新增“冲突检测”按钮：检测本机 40HX / P104Unlock / P104Gen2x4 / P2UNLOCK 及同类 40HX/P104 解锁软件的 UEFI 启动项、ESP 文件、计划任务、服务/驱动、启动注册表值、ProgramData、程序目录、运行中进程和对应显卡；
   - 显示直接冲突 / 潜在冲突 / 无直接冲突；默认只勾选直接冲突组件；
@@ -46,7 +58,7 @@ v1.3.0 的 **冲突检测** 会扫描 UEFI 启动项、ESP 文件、计划任务
   - 不再要求用户提供 VBIOS 文件（但驱动必须提供 `NvAPI_GPU_GetVbiosImage`）；
   - 仍不检查驱动版本。
 - v1.0.1 变更：解除驱动版本限制。
-- 已在本机完成 v1.0.0/v1.0.1 引导链的实际重启验证；v1.1.1 在本机真实原厂 VBIOS 路径上完成自检、安装，并于 2026-12-30 23:19 重启后验证显示/Gen3/BAR1；v1.2.0 的 U 盘启动链在临时 VHD 上验证了格式化、`bcdboot` 与文件/BCD 完整性，尚未进行实体 U 盘启动测试。v1.3.0 在 2026-12-31 完成冲突检测/清理/还原的合成回归测试，以及两次完整卸载→重装回归；最终安装的 v1.3.0 尚未做重新启动验证。
+- 已在本机完成 v1.0.0/v1.0.1 引导链的实际重启验证；v1.1.1 在本机真实原厂 VBIOS 路径上完成自检、安装，并于 2026-12-30 23:19 重启后验证显示/Gen3/BAR1；v1.2.0 的 U 盘启动链在临时 VHD 上验证了格式化、`bcdboot` 与文件/BCD 完整性，尚未进行实体 U 盘启动测试；v1.3.0 在 2026-12-31 完成冲突检测/清理/还原的合成回归测试，以及两次完整卸载→重装回归。v1.4.0 在 2026-12-31 完成关闭 24 SM/视频、关闭显示和最终全开状态的实机重启验证；随后安装副本更新为最终 v1.4.0 UI 构建（相对最终引导验证仅界面提示文字变化），最终 EFI/配置保持全开。
 
 ## 功能
 
@@ -54,10 +66,10 @@ v1.3.0 的 **冲突检测** 会扫描 UEFI 启动项、ESP 文件、计划任务
 |---|---|---|
 | PCIe Gen3 x16 | 开（可取消） | 旧版解锁 EFI + Windows 启动任务 `CMP30HX-Gen3Speed` |
 | 8 GiB ReBAR | 开（可取消） | 旧版解锁 EFI 放置 8 GiB BAR1 |
-| 24 SM 开核（TPC 动态） | 固定开 | 显示解锁 EFI 的 fuse 阶段会同时启用；当前版本不提供关闭 |
-| NVDEC / NVENC | 固定开 | 显示解锁 EFI 同时解锁；当前版本不提供关闭 |
-| DP / DVI 显示输出 | 固定开 | 内嵌显示解锁 EFI + 运行时生成的 VBIOS 覆盖 + 显示/RM 注册表 profile |
-| U 盘启动/救援盘 | 可选（GUI 按钮） | 格式化可移动 U 盘为 FAT32，写入解锁链、当前 VBIOS 显示 EFI 和 Windows Boot Manager 副本；不新增固件启动项 |
+| 24 SM 开核（TPC 动态） | 可取消（默认开） | 旧 EFI 的 TPC marker + 显示 EFI fuse 阶段；显示 EFI 读取 `\EFI\30HX\FEATURES.CFG` 的 `TPC` 开关。关闭后恢复原厂 SM 数（本机 22 SM） |
+| NVDEC / NVENC | 可取消（默认开） | 旧 EFI 的 media marker + 显示 EFI 视频 fuse 阶段；显示 EFI 读取 `MEDIA` 开关。关闭后 NVDEC/NVENC fuse 保持原厂屏蔽值 |
+| DP / DVI 显示输出 | 可取消（默认开） | 显示 EFI 显示阶段 + 运行时 VBIOS 覆盖 + 显示专用 RM profile；关闭后跳过显示阶段、移除显示 VBIOS/专用 profile，但保留 CPU-RM/GSP-off 与 Gen3 设置；需核显或第二显卡 |
+| U 盘启动/救援盘 | 可选（GUI 按钮） | 格式化可移动 U 盘为 FAT32，按主界面当前勾选写入解锁链、显示 EFI、功能开关和 Windows Boot Manager 副本；不新增固件启动项 |
 | 40HX / P104 解锁软件冲突检测 | 可选（GUI 按钮） | 检测并分组显示 UEFI 启动项、ESP 文件、计划任务、服务、启动注册表值、ProgramData、程序目录和进程；报告与本项目的冲突等级 |
 | 冲突清除 / 还原 | 可选（GUI 按钮） | 整组件备份后清除；可还原上次清理。备份位于安装目录 `conflict-backup\`，卸载时一并删除 |
 | 完整卸载 / 清理 | 可选（GUI 按钮） | 删除本项目全部文件与系统改动（包括旧版显示安装器目录），退出后自删除安装目录 |
@@ -65,6 +77,17 @@ v1.3.0 的 **冲突检测** 会扫描 UEFI 启动项、ESP 文件、计划任务
 软件显示当前 GPU、驱动、VBIOS、显示状态、BAR1、PCIe 链路和 EFI 日志摘要；部署/卸载/状态核对都可在 GUI 内完成。
 
 ## 本机验证摘要
+
+**2026-12-31 v1.4.0 可取消功能与实机重启验证**：
+
+- 最终构建：显示 EFI 549,376 B，SHA-256 `9C40756DC0F438AD2BD52553C3A5A80C0B272546D48C758BFC63EDACC20923E3`；主程序 29,242,368 B，SHA-256 `B7CAE7B19B910D3939CDB4D504DB4C70EF7828ADC43C6AF81C53A4093C7D10D7`；安装副本哈希相同，`config.ini` 为 `version=1.4.0` 且全开。
+- **显示开启、24 SM 和视频关闭**：重启后 `Display Active/Attached = Enabled/Yes`；CUDA 报告 **22 SM**；EFI 日志为 `CMPUNLOCKER-FEATURES: tpc=false media=false display=true`、`FUSE_SHADOWS ... tpc_unlk=0 sms=22`、`FUSE_FEATURES ... ndec_opt=00000007 nvenc_opt=00000003 video_opt=0000000a`、`FUSE_DISPLAY_V2 READY devid=2189 sms=22`；旧 EFI 日志不再执行 24SM/NVDEC/NVENC；Gen3/ReBAR 仍正常工作。
+- **显示关闭、24 SM 和视频开启**：重启后 `Display Active/Attached = Disabled/No`，30HX 不再输出画面，Windows 由核显显示；CUDA 仍报告 **24 SM**；EFI 日志为 `CMPUNLOCKER-FEATURES: tpc=true media=true display=false`、`FUSE_FEATURES ... ndec_opt=00000000 nvenc_opt=00000000 video_opt=00000000`，且没有 `FUSE_DISPLAY_V2 READY`；注册表只移除显示 VBIOS 与显示专用 RM 配置并保留 `EnableGpuFirmware=0`、`RmDisableGspLoad=1` 和 Gen3 设置；Gen3 任务重试后恢复 Gen3 x16，ReBAR 保持 8 GiB。
+- **最终全开重启**：显示 `Enabled / Attached`（双屏），CUDA **24 SM**，EFI 日志 `tpc=true media=true display=true`、`ndec_opt=00000000`、`FUSE_DISPLAY_V2 READY devid=2189 sms=24`，PCIe Gen3 x16、BAR1 8192 MiB；`CMP30HX-ChainBootNext`/`CMP30HX-Gen3Speed` 任务 Ready。最终 EFI/配置经此重启验证；随后安装副本更新为最终 UI 构建（相对该次引导验证仅界面提示文字变化）。
+- VBIOS 自检：在关闭显示的当前原厂 VBIOS 运行镜像（326,656 B，`3ac7eb34…`）补齐为 327,168 B（`107fab88…`）并重建出 `585ecb87…` 显示覆盖；FWSEC 提取和显示 EFI 补丁通过；新显示 EFI 中基准 FWSEC 的偏移为 `0x6B2F0`，由程序按前缀+SHA-256 动态定位。
+- U 盘救援暂存测试：以 Gen3/ReBAR 开、24SM 关、视频开、显示关制作暂存链，生成 `\EFI\30HX\FEATURES.CFG`（内容 `TPC=0 MEDIA=1 DISPLAY=0`）和对应 `USB_RESCUE_README.txt`；未进行实体 U 盘启动。
+- GUI：五项功能均为普通可取消复选框；启动时从 `config.ini` 读取已部署选项；显示关闭的确认提示和限制提示已加入。最终界面截图见 [docs/images/screenshot.png](docs/images/screenshot.png) 与 [docs/images/options.png](docs/images/options.png)。
+- 未实测：实体 U 盘 UEFI 启动、实际播放器中的 NVDEC/NVENC 编解码负载（本版用 fuse 寄存器、旧 EFI marker 和日志验证媒体开关）、DVI 输出、双 30HX 和其他 VBIOS/主板组合。
 
 **2026-12-31 v1.3.0 冲突检测与完整卸载验证（最终安装尚未重新启动）**：
 
@@ -143,11 +166,11 @@ v1.3.0 的 **冲突检测** 会扫描 UEFI 启动项、ESP 文件、计划任务
 
 1. 从 [GitHub Releases](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/releases) 下载 `CMP30HX-Unlocker-AllInOne.exe`。
 2. 右键 → 以管理员身份运行。
-3. 保留/取消勾选 PCIe Gen3、8 GiB ReBAR；显示输出、24 SM、视频编解码在界面中固定勾选。
+3. 按需保留/取消勾选 PCIe Gen3、8 GiB ReBAR、24 SM、视频编解码和显示输出（五项默认全开）。关闭显示输出将无法在 30HX 上显示画面，需使用核显或第二显卡。
 4. 点击“一键解锁并安装”。安装器首先提取/重建 VBIOS 相关文件，再写入系统；完成后重启。
 5. 重启后可再次打开软件核对状态，或点击“打开 GPU-Z”人工检查 24 SM / 视频功能。
 
-## U 盘启动/救援盘（v1.2.0）
+## U 盘启动/救援盘（v1.2.0；v1.4.0 起功能可选）
 
 GUI 中的“U盘救援”按钮用于制作**本机专用**的 UEFI 启动/救援盘。插入可移动 U 盘后点击该按钮，确认格式化即可。
 
@@ -155,8 +178,8 @@ GUI 中的“U盘救援”按钮用于制作**本机专用**的 UEFI 启动/救�
 
 ```text
 主板 UEFI 启动菜单选择 U 盘
-  └─ \EFI\Boot\BOOTX64.EFI                 旧版解锁 EFI（Gen3 / ReBAR / 24SM / NVDEC/NVENC）
-        └─ chain-target.txt → \EFI\30HX\BOOTX64.EFI   显示解锁 EFI
+  └─ \EFI\Boot\BOOTX64.EFI                 旧版解锁 EFI（Gen3 / ReBAR / 可选 24SM / 可选 NVDEC/NVENC）
+        └─ chain-target.txt → \EFI\30HX\BOOTX64.EFI   显示 EFI（可选显示/24SM/视频阶段）
               └─ \EFI\Microsoft\Boot\bootmgfw.efi     U 盘上的 Windows Boot Manager
                     └─ 本机 C:\Windows                 BCD 指向的系统分区
 ```
@@ -171,7 +194,7 @@ GUI 中的“U盘救援”按钮用于制作**本机专用**的 UEFI 启动/救�
 4. 完成后，重启并在主板启动菜单选择 `UEFI: <U 盘>`。
 5. 如内部 ESP 启动链仍需修复，进入 Windows 后运行 `Tools\CMP30HX-Unlocker-AllInOne.exe` 或已安装的工具重新部署。
 
-救援盘中的 Gen3/ReBAR marker 使用点击“U盘救援”时主界面的勾选状态；24SM/NVDEC/NVENC/DP+DVI 固定启用。制作前会先在临时目录完成 VBIOS/FWSEC 读取、显示 EFI 重建和链文件校验，然后才格式化 U 盘。
+救援盘中的 Gen3/ReBAR/24SM/NVDEC/NVENC/显示输出全部使用点击“U盘救援”时主界面的勾选状态；同时写入 `\EFI\30HX\FEATURES.CFG` 和同步的旧 EFI marker。显示输出关闭时 U 盘启动链同样跳过显示阶段，30HX 不会点亮显示器，请使用核显/第二显卡。制作前会先在临时目录完成 VBIOS/FWSEC 读取、显示 EFI 重建和链文件校验，然后才格式化 U 盘。
 
 U 盘根目录大致内容：
 
@@ -179,6 +202,7 @@ U 盘根目录大致内容：
 \EFI\Boot\BOOTX64.EFI                 旧版解锁 EFI（默认 UEFI 回退路径）
 \EFI\CMP30HX\CMP30HX.EFI              旧版解锁 EFI（规范路径）
 \EFI\30HX\BOOTX64.EFI                 按当前 VBIOS 重建的显示 EFI
+\EFI\30HX\FEATURES.CFG                本盘的功能开关（24SM/视频/显示）
 \EFI\Microsoft\Boot\...               bcdboot 生成的 Windows Boot Manager / BCD / 字体与语言文件
 \booter_load_tu11x.bin ...            旧版 EFI 载荷
 \tx.ini, \chain-target.txt, \tu116-*.txt
@@ -196,7 +220,7 @@ U 盘根目录大致内容：
 - 主板 BIOS 需允许从 USB/可移动设备进行 UEFI 启动；若启动菜单看不到 U 盘，请检查 USB Boot/UEFI Only 设置和 U 盘文件系统。
 - **不新增或删除任何固件启动项，不改写内部 ESP**；U 盘启动由主板启动菜单选择。
 - 不修复 Windows 系统分区本身；如果 Windows 也无法启动，本 U 盘不能替代 Windows 修复介质。
-- Windows 内的显示 VBIOS 注册表覆盖和启动任务仍在现有 Windows 安装中。通过 U 盘启动不会自动写入它们；如果内部安装损坏或显示/Gen3 未生效，进入 Windows 后重新部署。
+- Windows 内的显示 VBIOS 注册表覆盖（若内部安装启用了显示输出）和启动任务仍在现有 Windows 安装中。通过 U 盘启动不会自动写入它们；如果内部安装损坏或显示/Gen3 未生效，进入 Windows 后重新部署。
 - 本 U 盘与当前显卡 VBIOS、当前机器和当前 Windows 绑定；更换显卡、刷写 VBIOS 或重装 Windows 后需重新制作。
 - 当前完成的是暂存链、临时 VHD 整盘流程和 GUI/BCD 验证；**实体 U 盘实机启动尚待测试**。
 
@@ -245,9 +269,9 @@ C:\ProgramData\CMP30HX-Unlocker\conflict-backup\<时间戳>\
 
 ```text
 UEFI BootNext
-  └─ 旧版 CMP30HX Unlocker EFI（Gen3 / ReBAR / 24SM / NVDEC/NVENC）
+  └─ 旧版 CMP30HX Unlocker EFI（Gen3 / ReBAR / 可选 24SM / 可选 NVDEC/NVENC）
         └─ chain-target.txt
-              └─ 显示解锁 EFI（DP/DVI + 显示 fuse 影子 + 24SM/视频）
+              └─ 显示 EFI（可选 DP/DVI 显示阶段、24SM TPC、视频 fuse）
                     └─ Windows Boot Manager
 ```
 
@@ -255,7 +279,7 @@ UEFI BootNext
 
 ```text
 当前显卡运行中的 VBIOS
-  ├─ 重建 327,168 B 显示覆盖 ROM ──> 写入 GPU 注册表 vbios 值
+  ├─ 重建 327,168 B 显示覆盖 ROM ──> 显示输出开启时写入 GPU 注册表 vbios 值
   └─ 提取 40,432 B FWSEC ──> 替换显示 EFI 中的基准 FWSEC ──> 写入 ESP
 ```
 
@@ -264,7 +288,8 @@ Windows 侧：
 - `CMP30HX-ChainBootNext`（SYSTEM，启动 8 秒后）运行本程序 `--boot-task`：
   检查最新显示 EFI 日志、`HANDOFF_READY`、`chain-target.txt`、旧/显示 EFI 文件；通过则把 `BootNext` 指回旧解锁 EFI，失败则回退 Windows Boot Manager，避免启动循环。
 - `CMP30HX-Gen3Speed`（SYSTEM）运行内嵌 `Gen3Set.exe --gen 3 --wait 30`，在驱动就绪后通过 RM 设置 Gen3。
-- 安装时在 GPU 类键写入显示/RM profile 和运行时生成的 VBIOS 覆盖；旧 EFI 的启动项如果存在则复用，否则从 Windows Boot Manager 的 HD 设备路径新建。
+- 安装时在 GPU 类键写入显示/RM profile 和运行时生成的 VBIOS 覆盖；显示输出关闭时移除显示 VBIOS/显示专用 profile，只保留 CPU-RM/GSP-off 与 Gen3 相关设置。旧 EFI 的启动项如果存在则复用，否则从 Windows Boot Manager 的 HD 设备路径新建。
+- `\EFI\30HX\FEATURES.CFG` 的 `TPC`、`MEDIA`、`DISPLAY` 三个位由显示 EFI 在每次启动时读取；文件缺失时按历史行为全部启用。显示 EFI 在 ESP 日志中记录 `CMPUNLOCKER-FEATURES` 和 `FUSE_FEATURES`。
 - 不修改 BIOS，不刷写 SPI/VBIOS，不写 OTP。详细架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 安装内容与文件位置
@@ -282,6 +307,7 @@ ESP 上会写入/更新：
 ```text
 \EFI\CMP30HX\CMP30HX.EFI
 \EFI\30HX\BOOTX64.EFI
+\EFI\30HX\FEATURES.CFG
 \booter_load_tu11x.bin
 \fwimage_tu11x.bin
 \fwsignature_tu11x.bin
@@ -300,9 +326,9 @@ ESP 上会写入/更新：
 ## 校验与排查
 
 - 正常引导任务日志：`C:\ProgramData\CMP30HX-Unlocker\boot-task.log`，应包含 `ARM old Bootxxxx (guard=true)`。
-- 显示 EFI 日志：ESP 上 `\EFI\40HX\LOGS\L*.LOG`，应包含 `HANDOFF_READY` 和 `sms=24`。
+- 显示 EFI 日志：ESP 上 `\EFI\40HX\LOGS\L*.LOG`，应包含 `HANDOFF_READY`、`CMPUNLOCKER-FEATURES: tpc=... media=... display=...` 和 `FUSE_FEATURES ...`；`sms=24` 表示 24 SM 已启用，关闭 24 SM 时为 `sms=22`；显示关闭时不应出现 `FUSE_DISPLAY_V2 READY`。
 - 旧 EFI 日志：ESP 根目录 `loader.log`，应包含 `CMP30HX-GEN3: SUCCESS`、`TPC-UNLOCK`、`MEDIA-TEST` 等记录。
-- `config.ini` 记录 `vbios_source=nvapi`、基础镜像和生成覆盖的 SHA-256。
+- `config.ini` 记录 `vbios_source=nvapi`、基础镜像和生成覆盖的 SHA-256，以及 `gen3/rebar/sm/media/display` 五项开关。
 - 每次安装的备份目录中包括 `vbios-nvapi-image.bin`、`vbios-option-rom.bin`、`display-override-built.rom`、`fwsec-prod.bin`、`display-efi-original.efi`、`display-efi-patched.efi` 和 `vbios-build-info.txt`。
 - 诊断命令（管理员）：
 
@@ -329,7 +355,7 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 
 ## 卸载 / 备份
 
-软件内“卸载 / 清理”按钮在 v1.3.0 中会**清除本项目的安装目录和全部系统改动**，包括：
+软件内“卸载 / 清理”按钮在当前版本（v1.4.0）中会**清除本项目的安装目录和全部系统改动**，包括：
 
 - `C:\ProgramData\CMP30HX-Unlocker\` 整个安装目录：主程序、`Gen3Set.exe`、`GPU-Z.exe`、`config.ini`、日志、工具、许可证、每次安装的备份，以及 `conflict-backup\`；
 - 本项目计划任务 `CMP30HX-ChainBootNext`、`CMP30HX-Gen3Speed`，以及旧版集成组件任务 `CMP30HX-DisplayBootNext`、`CMP30HX-PCIe-Speed`（按“清除”处理，不恢复）；
@@ -359,7 +385,7 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 
 ## 已知限制
 
-- 开核、视频编解码、DP/DVI 显示输出当前由显示解锁 EFI 固定启用；取消固定需要重新编译显示 EFI（见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
+- 关闭显示输出后 30HX 不提供显示器输出，必须由核显或第二张显卡显示画面；这是显示解锁功能本身的限制，不是故障。
 - Secure Boot 必须关闭；本版本没有内置 Secure Boot 自签名助手。
 - 不再限制 VBIOS 版本号，但显示补丁针对 30HX TU116 Option ROM 布局；目前仅 `90.16.58.00.21` 经实机验证。其他版本/板型可能因 PADCTL/表偏移/FWSEC 元数据不匹配而中止。
 - 原厂 NVAPI 运行镜像链长度可能短于 327,168 B（本机为 326,656 B）；v1.1.1 会自动补齐末尾 0xFF 填充，但仍要求镜像至少覆盖补丁和校验块（≥0x4E000 B）。
@@ -368,13 +394,15 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 - DVI 输出、双 30HX、其他主板/BIOS 组合未完整验证。
 - `nvidia-smi` 在部分驱动/本卡上对 PCIe 当前代显示不准确；请以 RM 状态/日志和 EFI 日志为准。
 - 显示 EFI 的 FWSEC 元数据/长度不兼容时无法自动重建为可用的新 FWSEC 映像。
+- 显示 EFI 的功能开关依赖 `\EFI\30HX\FEATURES.CFG`；旧版 v1.3.0 及更早的显示 EFI 不识别该文件，需重新部署 v1.4.0 才能使用可选开关。
+- 本版对 24SM/视频开关的验证使用实机重启、CUDA SM 数、NVIDIA fuse 寄存器读取和旧 EFI/显示 EFI 日志；未进行实体播放器中的 NVDEC/NVENC 编解码负载测试。
 - U 盘救援盘目前只支持有盘符的可移动磁盘；尚未完成实体 U 盘的 UEFI 启动测试。使用前请先在同一台机器的 BIOS 启动菜单确认能选择该 U 盘。
 - U 盘救援盘使用 `bcdboot /s` 写入 Windows Boot Manager/BCD，不添加固件启动项；它不会修复损坏的 Windows 系统分区，也不会自动重写内部 ESP 或注册表中的显示覆盖。
 - 冲突检测只覆盖已知/常见位置和命名（见上文表格），不是完整的系统取证扫描；任意自定义目录、改名的工具、其他 P104/40HX 变体或纯注册表策略可能不会被发现。程序目录只会在常见用户/Program Files/ProgramData 路径及有限深度内按已知标记文件搜索。
 - 40HX 清除不会自动清理其显卡级显示注册表 profile、Windows 快速启动/ASPM 设置或其他 OEM/第三方调整；需要彻底移除 40HX 解锁时仍应参考原工具。P104Unlock 的 `.state` 文件注明用于恢复，清除前请确认无需保留人工恢复数据。
 - 冲突组件清除为整组件操作，不提供逐文件选择；清除程序目录/状态目录会先备份但会删除原目录，运行中的程序需要先关闭。还原服务只恢复注册表登记，不会自动启动服务；还原可能覆盖清理后新建的同名项，仅当前机器有效。
 - 卸载不会自动删除桌面、下载/构建目录或外置 U 盘的副本；也不会恢复本项目安装前被覆盖的第三方旧配置（例如旧版显示安装器自己的状态）。旧版 `CMP30HX` 任务按清除处理。需要保留 40HX/P104/旧版显示工具自身数据时，请在卸载前备份。
-- 卸载自删除依赖一个离线的 PowerShell 辅助进程在程序退出后删除安装目录；如果辅助进程无法启动，程序会报错并避免继续自删除；如果进程已启动但随后因安全软件/组策略无法完成删除，安装目录可能残留。卸载后的 v1.3.0 重装尚未重新启动复核。
+- 卸载自删除依赖一个离线的 PowerShell 辅助进程在程序退出后删除安装目录；如果辅助进程无法启动，程序会报错并避免继续自删除；如果进程已启动但随后因安全软件/组策略无法完成删除，安装目录可能残留。
 
 ## 从源码构建
 
@@ -386,7 +414,7 @@ cd CMP30HX-AllInOne-Unlocker
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-构建输出为 x64 单文件：`dist\CMP30HX-Unlocker-AllInOne.exe`。构建脚本会把 `assets\` 打包成 `CMP30HX.assets.zip` 并嵌入 exe；固定的 `display-override.rom` 已移除，显示覆盖在安装时由当前显卡的 VBIOS 生成。
+构建输出为 x64 单文件：`dist\CMP30HX-Unlocker-AllInOne.exe`。构建脚本会把 `assets\` 打包成 `CMP30HX.assets.zip` 并嵌入 exe；固定的 `display-override.rom` 已移除，显示覆盖在安装时由当前显卡的 VBIOS 生成。v1.4.0 的带功能开关显示 EFI 由 `third_party/cmp30hx-display-unlock/efi/` 中的两个源码补丁重建；重建步骤、Rust 版本和功能开关协议见 [docs/BUILDING.md](docs/BUILDING.md) 与 [显示 EFI 构建说明](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/blob/main/third_party/cmp30hx-display-unlock/efi/README.md)。
 
 详细构建说明见 [docs/BUILDING.md](docs/BUILDING.md)。
 
@@ -395,7 +423,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```text
 src/                         C# WinForms 源码（含 NvApi.cs / VbiosTools.cs / UsbRescue.cs / UsbRescueDialog.cs / ConflictScanner.cs / ConflictCleaner.cs / ConflictDialog.cs）
 assets/old/                  旧版 CMP30HX Unlocker 的 EFI/固件载荷
-assets/display/              显示解锁 EFI 模板（内嵌基准 FWSEC，运行时按当前 VBIOS 替换）
+assets/display/              带运行时功能开关的显示 EFI（内嵌基准 FWSEC，运行时按当前 VBIOS 替换）
 assets/tools/                Gen3Set.exe、GPU-Z.exe
 assets/licenses/             第三方许可证与声明
 docs/                        架构、验证、构建与截图
@@ -410,7 +438,7 @@ build.ps1 / app.manifest     构建脚本与管理员清单
 | 项目 | 在本项目中的用途 | 许可证/说明 |
 |---|---|---|
 | [rommel193911-sudo/cmp30hx-unlocker](https://github.com/rommel193911-sudo/cmp30hx-unlocker)（CMP 30HX Unlocker v1.1） | 旧版解锁 EFI 及 TU116 载荷、单文件 GUI 参考、原始 `GPU-Z.exe` 打包来源 | 上游仓库**未提供 LICENSE 文件**；版权归原作者，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
-| [wen111222333/cmp30hx-display-unlock](https://github.com/wen111222333/cmp30hx-display-unlock) | 显示解锁 EFI、显示 fuse 影子阶段、显示 VBIOS 补丁算法/校准常量来源、`Gen3Set.exe` 来源 | GPL-2.0；上游源码副本见 `third_party/cmp30hx-display-unlock/` |
+| [wen111222333/cmp30hx-display-unlock](https://github.com/wen111222333/cmp30hx-display-unlock) | 显示解锁 EFI、显示 fuse 影子阶段、显示 VBIOS 补丁算法/校准常量来源、`Gen3Set.exe` 来源 | GPL-2.0；上游源码副本、显示补丁及 v1.4.0 功能开关补丁见 `third_party/cmp30hx-display-unlock/` |
 | [physicsdolphin/nv-uefi-unlocker](https://github.com/physicsdolphin/nv-uefi-unlocker) | UEFI 事务引擎与 TU116 booter/payload 资产链（旧 EFI 与显示 EFI 构建依赖） | GPL-2.0 |
 | [Cyridd/cmpunlocker](https://github.com/Cyridd/cmpunlocker) | 显示 EFI 的 Rust 基线（提交 `dcdf63d9...`）；RM escape 协议参考 | MIT；上游源码副本见 `third_party/cmpunlocker-upstream-dcdf63d/` |
 | [cat3399/cmp40hx-display-unlock](https://github.com/cat3399/cmp40hx-display-unlock) | 显示解锁 fuse-shadow 设计、显示/RM 注册表键、显示表研究 | MIT（按显示仓库的第三方声明） |
@@ -455,8 +483,11 @@ build.ps1 / app.manifest     构建脚本与管理员清单
 
 An experimental, single-file Windows GUI that integrates volatile (no SPI flash, no OTP write) UEFI/fuse-shadow unlocks for the ASUS/NVIDIA CMP 30HX (`10DE:2189`): PCIe Gen3, 8 GiB ReBAR, 24 SM, NVDEC/NVENC and DP/DVI display output. Starting with v1.1.0, the installer no longer requires VBIOS `90.16.58.00.21`: it reads the **currently running VBIOS image** through `NvAPI_GPU_GetVbiosImage`, rebuilds the display override from that image, extracts FWSEC from the same image and patches the display EFI's FWSEC before writing anything. v1.1.1 handles stock NVAPI image chains shorter than the full Option ROM by padding the missing trailing 0xFF bytes (real stock 326,656 B → 327,168 B). No VBIOS/SPI flashing is performed. The legacy boot chain remains: legacy CMP30HX Unlocker EFI → display unlock EFI → Windows, with a SYSTEM BootNext guard task and a Gen3 startup task. v1.2.0 adds a **USB boot/rescue disk** builder: the GUI formats a selected removable USB drive as FAT32 and writes the legacy/display EFI chain plus a Windows Boot Manager/BCD generated with `bcdboot /s`; it adds no firmware boot entries and does not modify the internal ESP. USB creation has been validated on a temporary VHD but not yet on a physical USB drive. v1.3.0 adds **40HX/P104 unlock-software residue/conflict detection** (UEFI entries, ESP files, tasks, services/drivers, Run keys, ProgramData, program directories and running processes), component-level cleanup with backup/restore, and a rewritten **full uninstallation** that removes the installation directory, project/legacy tasks, all `CMP30HX` firmware entries, ESP files/logs, GPU profile/`vbios`, and the old `C:\ProgramData\cmp-display` directory, then self-deletes. Detection/cleanup and uninstall were tested with synthetic fixtures and two full uninstall/reinstall cycles; the final installed v1.3.0 was not reboot-verified. Requires Secure Boot off, a driver exposing NvAPI's VBIOS image API, and a 30HX Option ROM layout/FWSEC compatible with the patch. Only VBIOS `90.16.58.00.21` has been hardware-validated; other 30HX VBIOS versions are experimental. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party assets and licenses. No warranty is provided.
 
+v1.4.0 makes **24 SM (dynamic TPC), NVDEC/NVENC and DP/DVI display output independently optional** in the GUI alongside Gen3/ReBAR. The rebuilt display EFI reads `\EFI\30HX\FEATURES.CFG` (`TPC`, `MEDIA`, `DISPLAY`) at every boot; a missing file keeps the old all-enabled behavior. Display-off skips the TU116 display stage and omits the display VBIOS override/display-only RM entries while retaining CPU-RM/GSP-off and Gen3 settings, so a secondary/iGPU display is required. Real-hardware reboots verified display-on with 24 SM/video off (22 SMs), display-off with 24 SM/video on (24 SMs), and the final all-on configuration. No physical USB boot or actual media-playback load test was performed.
+
 ## Changelog
 
+- **v1.4.0** — made 24 SM (TPC), NVDEC/NVENC and DP/DVI display output independently optional. Rebuilt the display EFI with runtime feature switches read from `\EFI\30HX\FEATURES.CFG`, synchronized with the legacy TPC/media markers; display-off skips the display stage and omits the display VBIOS/display-only RM profile while retaining CPU-RM/GSP-off and Gen3 settings. UI checkboxes now load the deployed selection; USB rescue stages include the feature file. Verified on the real 30HX with reboot tests for SM/video-off, display-off and all-on modes; final EFI/configuration is all-on. No physical USB boot or media-playback test.
 - **v1.3.0** — added 40HX/P104 unlock-software residue/conflict detection and component-level backup/clear/restore; rewrote uninstall to remove all project files, tasks, CMP30HX firmware entries, ESP files/logs, GPU profile/`vbios`, and the legacy `cmp-display` directory, then self-delete the installation directory. Validated with synthetic detection fixtures, cleanup/restore tests for files/directories/registry values/tasks/services/UEFI entries/ESP/40HX boot fallback, and full uninstall/reinstall cycles, then reinstalled v1.3.0. No physical 40HX/P104 hardware was available; final install was not reboot-verified.
 - **v1.2.0** — added the USB boot/rescue builder: formats a selected removable USB drive, builds the current VBIOS display EFI and legacy EFI chain, writes Windows Boot Manager/BCD with `bcdboot /s`, and includes a tool copy for repairs. No firmware boot entries are added; tested on a temporary VHD, not yet on physical USB hardware. Post-install reboot of v1.1.1 was verified.
 - **v1.1.1** — fixed v1.1.0 failure on stock NVAPI VBIOS image chains shorter than 327,168 B: pads missing trailing 0xFF bytes (real stock 326,656 B → 327,168 B); verified on actual stock VBIOS selftest, install and post-install reboot.

@@ -7,6 +7,56 @@ Test environment:
 - Intel iGPU as secondary display.
     - Driver used during the tests: 32.0.16.2172 (621.72 RainCandy/CMP modified). The app does not check driver version, but runtime VBIOS extraction requires the driver to expose `NvAPI_GPU_GetVbiosImage`.
 
+## v1.4.0 optional 24 SM, video and display unlocks (2026-12-31)
+
+Release/installed executable: 29,242,368 B, SHA-256:
+
+```text
+B7CAE7B19B910D3939CDB4D504DB4C70EF7828ADC43C6AF81C53A4093C7D10D7
+```
+
+Display EFI asset: 549,376 B, SHA-256 `9C40756DC0F438AD2BD52553C3A5A80C0B272546D48C758BFC63EDACC20923E3`. It was built from the cmpunlocker baseline at `dcdf63d...` with `cmpunlocker-30hx-display.patch` and the new `cmpunlocker-30hx-features.patch` (Rust 1.101.0, `x86_64-unknown-uefi`). The installed copy had the same executable hash and `AssemblyVersion` `1.4.0.0`; `config.ini` recorded `version=1.4.0`.
+
+The final all-on boot was performed with this final EFI asset and all-on `config.ini`. After that boot the installed UI executable was updated to the release build above; the only difference from the booted UI build was the shortened feature-group hint text (the EFI, installer logic, BootTask and boot configuration were unchanged). No additional reboot was performed after that UI-only text change.
+
+### Runtime feature policy and real reboot tests
+
+`\EFI\30HX\FEATURES.CFG` was written by the installer with explicit `TPC`, `MEDIA` and `DISPLAY` bits. The rebuilt display EFI parsed it and logged both the policy and the resulting fuse values. The tests used the installer option model via reflection for combinations that the UI passes to `Installer.Install`, and CUDA SM counts came from `nvcuda.dll` (`CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT`) rather than from the EFI log alone.
+
+1. **Display on, 24 SM off, video off** (reboot 2026-12-31 01:32:36; capture `postboot-20261231-013300.txt`):
+   - `config.ini`: `display=1 sm=0 media=0`; ESP markers `tu116-tpc-unlock.txt` and `tu116-media.txt` were absent.
+   - `nvidia-smi`: Display Active `Enabled`, Display Attached `Yes`.
+   - CUDA: **22 SM**.
+   - EFI log: `CMPUNLOCKER-FEATURES: tpc=false media=false display=true`; `FUSE_SHADOWS ... tpc_unlk=0 sms=22`; `FUSE_FEATURES tpc=false media=false display=true ndec_opt=00000007 nvenc_opt=00000003 video_opt=0000000a`; `FUSE_DISPLAY_V2 READY devid=2189 sms=22`. The old-EFI summary listed only `Gen3` (no 24SM/NVDEC/NVENC).
+   - Gen3 and ReBAR remained functional (Gen3 x16 via the task, BAR1 8192 MiB).
+
+2. **Display off, 24 SM on, video on** (the final-code rerun booted at 01:40:10; capture `postboot-20261231-014033.txt`):
+   - `config.ini`: `display=0 sm=1 media=1`; all four legacy markers (gen3/rebar/tpc/media) had been written; the new feature file was `TPC=1 MEDIA=1 DISPLAY=0`.
+   - `nvidia-smi`: Display Active `Disabled`, Display Attached `No`; Windows exposed only the Intel/primary screen. The system and the agent session continued to work.
+   - CUDA: **24 SM**.
+   - EFI log: `CMPUNLOCKER-FEATURES: tpc=true media=true display=false`; `FUSE_SHADOWS ... tpc_unlk=0 sms=24`; `FUSE_FEATURES tpc=true media=true display=false ndec_opt=00000000 nvenc_opt=00000000 video_opt=00000000`; no `FUSE_DISPLAY_V2 READY` line. Old-EFI summary: `24SM/NVDEC/NVENC/Gen3`.
+   - Registry: `vbios` and the 14 display-only RM values were removed; `EnableGpuFirmware=0`, `RmDisableGspLoad=1` and `RMPcieLinkSpeed=5` were retained. This was the revised "display off" behavior after an earlier run removed the GSP settings too; the earlier run also booted with display inactive and 24 SM. With GSP retained, the Gen3 task still needed several retries and reached Gen3 x16 (attempt 8, `status=0x0` at 01:40:38).
+
+3. **Final all features on** (reboot 2026-12-31 01:44:02; capture `postboot-20261231-014426.txt`):
+   - `config.ini`: all five switches `1`; feature file `TPC=1 MEDIA=1 DISPLAY=1`.
+   - `nvidia-smi`: Display Active `Enabled`, Display Attached `Yes`; both screens were present again.
+   - CUDA: **24 SM**; BAR1 8192 MiB; Gen3 x16 at 01:44:58.
+   - EFI log: `CMPUNLOCKER-FEATURES: tpc=true media=true display=true`; `FUSE_FEATURES ... ndec_opt=00000000 nvenc_opt=00000000 video_opt=00000000`; `FUSE_DISPLAY_V2 READY devid=2189 sms=24`; `HANDOFF_READY`. Boot guard logged `ARM old Boot0002 (guard=true)`.
+   - Tasks: `CMP30HX-ChainBootNext` and `CMP30HX-Gen3Speed` were Ready. Final screenshots: [images/screenshot.png](images/screenshot.png) (all-on) and [images/options.png](images/options.png) (illustrative unchecked selection).
+
+### VBIOS, FWSEC and USB staging tests
+
+- `--vbios-selftest` was run both while the display was enabled (running image `585ecb87...`) and while display was off (stock running image 326,656 B `3ac7eb34...`). The stock path was padded to 327,168 B `107fab88...`, produced the known `585ecb87...` display override, extracted the 40,432-byte FWSEC `f63a4c7b...`, and patched the new display EFI. The base FWSEC in the rebuilt EFI is at file offset `0x6B2F0`; the app now finds it by a fixed prefix plus SHA-256 validation instead of a hard-coded offset.
+- USB `PrepareStage` was called with Gen3/ReBAR on, 24 SM off, video on and display off. It generated the complete staging tree, including `EFI\30HX\FEATURES.CFG` with `TPC=0`, `MEDIA=1`, `DISPLAY=0`, and a `USB_RESCUE_README.txt` listing the selected options and the display-off warning. No physical USB drive was involved.
+- The GUI loaded the deployed selection from `config.ini` at startup (`sm.checked`, `media.checked`, `display.checked` matched `sm`, `media`, `display`); all three checkboxes had `AutoCheck=true`. Earlier manual checkbox captures also showed the three switches being toggled off independently.
+
+### Not covered
+
+- No actual NVDEC/NVENC playback or encoding workload was run; the video switch was verified through the display EFI's `FUSE_FEATURES`/NDEC/NVENC register values, old-EFI marker state and logs.
+- No physical USB drive / USB UEFI boot test was performed for the new feature file; only the staging-tree and prior VHD format/bcdboot tests apply.
+- No DVI, dual-30HX, additional VBIOS, Secure Boot on, or non-Windows-11 environment test was performed.
+- The real P104Unlock state and other 40HX/P104 results are unchanged from the v1.3.0 tests above and were not re-exercised for v1.4.0.
+
 ## v1.3.0 conflict detection, cleanup and full uninstall (2026-12-31)
 
 Final release/installed executable: 29,235,712 B, SHA-256:
@@ -26,7 +76,6 @@ The final installed copy had the same file hash and `AssemblyVersion` `1.3.0.0`;
 - `cmp-display`/legacy CMP30HX display tasks are project/legacy items and were intentionally excluded from 40HX/P104 detection; the uninstall path removes them.
 - The state directory was left untouched by the uninstall tests. Its cleanup/restore path was exercised with a synthetic directory rather than deleting the real recovery data.
 - GUI result screenshot: [images/conflict.png](images/conflict.png).
-- Main UI after final v1.3.0 install (before the next reboot; EFI logs are generated only when the chain runs): [images/screenshot.png](images/screenshot.png).
 
 ### Synthetic detection regression
 

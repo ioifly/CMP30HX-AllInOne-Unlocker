@@ -1,4 +1,4 @@
-﻿# Building the CMP 30HX (TU116) NOFLR display EFI
+# Building the CMP 30HX (TU116) NOFLR display EFI
 
 This directory contains a source patch against upstream
 [Cyridd/cmpunlocker](https://github.com/Cyridd/cmpunlocker), plus small helpers
@@ -15,6 +15,7 @@ git clone https://github.com/Cyridd/cmpunlocker.git
 cd cmpunlocker
 git checkout dcdf63d9bce3000fe796f1b6d14155a44da5049d
 git apply <path-to-this-repo>\efi\cmpunlocker-30hx-display.patch
+git apply <path-to-this-repo>\efi\cmpunlocker-30hx-features.patch
 ```
 
 The patch adapts the 40HX/TU106 EFI to CMP 30HX/TU116 for the **NOFLR display**
@@ -47,6 +48,13 @@ path:
 - **silent boot by default**: `unlock.rs` disables the UEFI console text at
   entry (the full log still goes to the ESP log file). Add `--console` to the
   boot entry's load options if you want the text output for debugging.
+
+`cmpunlocker-30hx-features.patch` (v1.4.0, 13,567 B) adds runtime switches for
+the TPC/24 SM stage, the NVDEC/NVENC fuse writes and the TU116 display stage.
+It applies on top of the first patch. The feature flags are read at boot from
+`\EFI\30HX\FEATURES.CFG` on the EFI image's own volume; if the file is absent,
+all three stages stay enabled so older chains keep their previous behaviour.
+See section 5 for the file format.
 
 ## 2. Prepare the binary inputs in `windows/tools/unlock40x/`
 
@@ -109,6 +117,15 @@ build: 544,256 bytes, SHA-256
 the PE header timestamp/build-id bytes differ slightly between rebuilds, so
 the hash may differ while the code is identical).
 
+The v1.4.0 feature build of the C# tool (base patch plus
+`cmpunlocker-30hx-features.patch`, the current 30HX FWSEC input and Rust
+1.101.0) produced a 549,376-byte EFI with SHA-256
+`9C40756DC0F438AD2BD52553C3A5A80C0B272546D48C758BFC63EDACC20923E3`
+on this machine. PE header/timestamp bytes can differ on rebuilds. In this
+build the embedded base FWSEC moved to file offset `0x6B2F0` (the base image
+used `0x68B40`); the C# tool now locates the base FWSEC by its pinned prefix
+and SHA-256 rather than by a fixed offset.
+
 Clean-clone rebuild check (2026-12-30): a fresh `dcdf63d` checkout with this
 patch (60,035 bytes, sha256
 `A62AACA63FF9312ECBB8DC50BFF034BB504B692AC85A688923E453D5F8B914AD`) applied via
@@ -127,9 +144,37 @@ pinned ROM `585ecb87…`.
 3. `HANDOFF_CLEANUP PRE ... SEC2_EXCI=00900100 SEC2_MBOX1=00000001 SEC2_RPLM=000000ff`
 4. `HANDOFF_CLEANUP RESET ... exci=00000000 mbox0=00000000 mbox1=00000000 bootvec=00000000`
 5. `HANDOFF_CLEANUP POST ... WPR2=1ffffe00/00000000 SEC2_EXCI=00000000 ...`
-6. `FUSE_DISPLAY_V2 READY devid=2189 sms=24 swap=false`
-7. `CMPUNLOCKER-FUSE: RESULT Ok(()) LCAP=00453d02 ... gpu_tls=false port_tls=false`
-8. `CMPUNLOCKER: HANDOFF_READY Full` -> chainloads Windows Boot Manager.
+6. `CMPUNLOCKER-FEATURES: tpc=true media=true display=true`
+7. `FUSE_FEATURES tpc=true media=true display=true ndec_opt=00000000 nvenc_opt=00000000 video_opt=00000000`
+8. `FUSE_DISPLAY_V2 READY devid=2189 sms=24 swap=false` (only when `DISPLAY=1`)
+9. `CMPUNLOCKER-FUSE: RESULT Ok(()) LCAP=00453d02 ... gpu_tls=false port_tls=false`
+10. `CMPUNLOCKER: HANDOFF_READY Full` -> chainloads Windows Boot Manager.
 
 Then Windows starts in the same boot with the GPU OK (see
 `../scripts/README.md` for the boot persistence task).
+
+## 5. Runtime feature policy (`\EFI\30HX\FEATURES.CFG`)
+
+The v1.4.0 app writes this 48-byte file next to the display EFI
+(`\EFI\30HX\FEATURES.CFG`):
+
+```
+CMP30HX_FEATURES_V1
+TPC=1
+MEDIA=1
+DISPLAY=1
+```
+
+- `TPC=0`: keep the stock TPC-disabled SM count; do not clear the per-GPC TPC
+  disable shadows. The 30HX reports 22 SMs instead of 24.
+- `MEDIA=0`: leave NVDEC/NVENC and the related video shadow registers at the
+  re-sensed stock (disabled) values.
+- `DISPLAY=0`: skip the TU116 PDISP/DispPLL/UPHY/AUX/J5 display stage and the
+  upstream display probe. The display VBIOS override and display-only RM
+  registry profile must also be omitted by the installer.
+- Missing file: all three stages remain enabled (historical behaviour).
+  `TPC=1/MEDIA=1/DISPLAY=1` is also the default for a malformed file; the
+  policy parser logs `CMPUNLOCKER-FEATURES: POLICY ...` before GPU mutation.
+- The C# installer also keeps the legacy EFI's `tu116-tpc-unlock.txt` and
+  `tu116-media.txt` markers in sync with the TPC/MEDIA bits, so both boot
+  stages agree.

@@ -26,7 +26,7 @@ elseif (-not (Test-Path -LiteralPath $displayEfi)) {
     }
     Write-Warning "display EFI missing; creating placeholder build (NOT RELEASABLE)"
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $displayEfi) | Out-Null
-    [IO.File]::WriteAllBytes($displayEfi, (New-Object byte[] 544768))
+    [IO.File]::WriteAllBytes($displayEfi, (New-Object byte[] 549376))
     [IO.File]::WriteAllText($placeholderMarker, 'placeholder')
     $isPlaceholder = $true
 }

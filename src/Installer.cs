@@ -83,14 +83,17 @@ namespace Cmp30HxAllInOne
             if (!Environment.Is64BitOperatingSystem)
                 throw new InvalidOperationException("本工具仅支持 64 位 Windows。");
             if (opt == null) opt = new InstallOptions();
-            if (!opt.Display)
-                throw new InvalidOperationException("当前版本固定启用显示输出解锁（DP/DVI）。请使用旧版 CMP30HXUnlocker 处理仅算力场景。");
-            if (!opt.Sm || !opt.Media)
-                throw new InvalidOperationException("显示输出解锁会同时启用 24 SM 开核与 NVDEC/NVENC 视频编解码，不能单独关闭。");
 
             Directory.CreateDirectory(AppPaths.InstallDir);
             AppendLog(log, "========== CMP 30HX 全功能一键解锁 开始 ==========");
             AppendLog(log, "版本 " + AppPaths.AppVersion + " / " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            AppendLog(log, "选项: Gen3=" + (opt.Gen3 ? "开" : "关") +
+                           ", ReBAR=" + (opt.ReBar ? "开" : "关") +
+                           ", 24SM/TPC=" + (opt.Sm ? "开" : "关") +
+                           ", NVDEC/NVENC=" + (opt.Media ? "开" : "关") +
+                           ", 显示输出=" + (opt.Display ? "开" : "关"));
+            if (!opt.Display)
+                AppendLog(log, "显示输出解锁已关闭：不运行显示 EFI 的显示阶段，不写入 VBIOS 覆盖与显示专用 RM 配置（保留 CPU-RM 和 Gen3 设置）；请确保有核显或第二显卡可用。");
 
             SystemStatus st = GpuTools.Detect();
             if (!st.GpuFound || string.IsNullOrEmpty(st.ClassKey))
@@ -321,11 +324,21 @@ namespace Cmp30HxAllInOne
             WriteMarker(espRoot, "tu116-rebar.txt", "CMP30HX_TU116_REBAR_8G=1", opt.ReBar);
             WriteMarker(espRoot, "tu116-tpc-unlock.txt", "CMP30HX_TU116_TPC_DYNAMIC_24SM=1", opt.Sm);
             WriteMarker(espRoot, "tu116-media.txt", "CMP30HX_TU116_MEDIA_UNLOCK=1", opt.Media);
+            WriteText(AppPaths.EspFile(espRoot, AppPaths.DisplayFeaturesPath), DisplayFeaturesText(opt));
             // The display EFI's optional ReBAR.CFG would conflict with the old-EFI ReBAR switch.
             string rebarCfg = AppPaths.EspFile(espRoot, "\\EFI\\40HX\\REBAR.CFG");
             if (File.Exists(rebarCfg)) File.Delete(rebarCfg);
             Directory.CreateDirectory(AppPaths.EspFile(espRoot, "\\EFI\\40HX\\LOGS"));
-            AppendLog(log, "ESP 资源部署完成（旧 EFI + 显示 EFI + 功能 marker + chain-target）。");
+            AppendLog(log, "ESP 资源部署完成（旧 EFI + 显示 EFI + 功能 marker/开关 + chain-target）。");
+        }
+
+        internal static string DisplayFeaturesText(InstallOptions opt)
+        {
+            if (opt == null) opt = new InstallOptions();
+            return "CMP30HX_FEATURES_V1\r\n" +
+                   "TPC=" + (opt.Sm ? "1" : "0") + "\r\n" +
+                   "MEDIA=" + (opt.Media ? "1" : "0") + "\r\n" +
+                   "DISPLAY=" + (opt.Display ? "1" : "0") + "\r\n";
         }
 
         private static void WriteMarker(string espRoot, string name, string content, bool enabled)
@@ -340,7 +353,6 @@ namespace Cmp30HxAllInOne
             using (RegistryKey k = Registry.LocalMachine.OpenSubKey(classKey, true))
             {
                 if (k == null) throw new InvalidOperationException("无法打开 GPU 注册表键: " + classKey);
-                k.SetValue("vbios", File.ReadAllBytes(overrideRom), RegistryValueKind.Binary);
                 var dwords = new Dictionary<string, int>();
                 dwords["AdapterType"] = 1;
                 dwords["EnableMsHybrid"] = 0;
@@ -358,14 +370,33 @@ namespace Cmp30HxAllInOne
                 dwords["RmDispInitLatencyDispclkOptimization"] = 0;
                 dwords["RMI2cValidatedPortMask"] = 0x3ff;
                 dwords["RMI2cRevalidateDdcPortWAR"] = 1;
-                foreach (KeyValuePair<string, int> kv in dwords)
-                    k.SetValue(kv.Key, kv.Value, RegistryValueKind.DWord);
+                if (opt.Display)
+                {
+                    k.SetValue("vbios", File.ReadAllBytes(overrideRom), RegistryValueKind.Binary);
+                    foreach (KeyValuePair<string, int> kv in dwords)
+                        k.SetValue(kv.Key, kv.Value, RegistryValueKind.DWord);
+                    foreach (string name in new string[] { "DevicesConnected", "RmDisableGsp", "RmDisableDisplay", "EdidLock" })
+                        k.DeleteValue(name, false);
+                }
+                else
+                {
+                    // Turning display output off removes the display VBIOS and
+                    // display-only RM profile. Keep CPU-RM/GSP-off and the Gen3
+                    // link-speed setting for the remaining unlock features.
+                    k.DeleteValue("vbios", false);
+                    foreach (string name in AppPaths.DisplayOutputDwords)
+                        k.DeleteValue(name, false);
+                    k.SetValue("EnableGpuFirmware", 0, RegistryValueKind.DWord);
+                    k.SetValue("RmDisableGspLoad", 1, RegistryValueKind.DWord);
+                }
                 if (opt.Gen3) k.SetValue("RMPcieLinkSpeed", 5, RegistryValueKind.DWord);
                 else k.DeleteValue("RMPcieLinkSpeed", false);
-                foreach (string name in new string[] { "DevicesConnected", "RmDisableGsp", "RmDisableDisplay", "EdidLock" })
-                    k.DeleteValue(name, false);
+                if (opt.Display)
+                    AppendLog(log, "显示/RM 注册表 profile 已写入（含 VBIOS 覆盖 " + new FileInfo(overrideRom).Length + " B）。");
+                else
+                    AppendLog(log, "显示输出关闭：已清除显示 VBIOS 覆盖与显示专用 profile（保留 CPU-RM 与 Gen3 设置）。");
+                AppendLog(log, opt.Gen3 ? "PCIe Gen3 注册表策略: RMPcieLinkSpeed=5。" : "PCIe Gen3 关闭：未设置 RMPcieLinkSpeed。");
             }
-            AppendLog(log, "显示/RM 注册表 profile 已写入（含 VBIOS 覆盖 327168 B）。");
         }
 
         private static void WriteConfig(InstallOptions opt, int oldSlot, bool created, string vbiosBaseSha256, string vbiosOverrideSha256)

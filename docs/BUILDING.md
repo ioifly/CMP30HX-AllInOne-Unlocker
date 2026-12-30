@@ -6,7 +6,7 @@
 - .NET Framework 4.x; the C# compiler at `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`.
 - Windows PowerShell for `build.ps1`.
 - At runtime, the U 盘救援盘 feature also uses Windows' built-in `Format-Volume` (Storage module) and `bcdboot.exe`. They are not bundled.
-- No Visual Studio, .NET SDK, Python, Rust, Git, or network is needed to compile with the included assets.
+- No Visual Studio, .NET SDK, Python, Rust, Git, or network is needed to compile with the included assets. Rebuilding the display EFI itself additionally needs Rust 1.101.0 (`x86_64-pc-windows-gnu`), the `x86_64-unknown-uefi` target, Git, Python 3, the cmpunlocker source and firmware inputs; see the display-EFI README.
 
 ## Build
 
@@ -27,12 +27,12 @@ The project source is C# 5-compatible and targets .NET Framework 4.x. The app ma
 The included binary assets are required for the one-click deployment:
 
 - `assets/old/*` — legacy CMP30HXUnlocker EFI and TU116 payloads; see `THIRD_PARTY_NOTICES.md` (upstream has no LICENSE file).
-- `assets/display/BOOTX64.EFI` — display unlock EFI template built from `wen111222333/cmp30hx-display-unlock` (GPL-2.0) and its cmpunlocker baseline. It contains an NVIDIA FWSEC; at install time the FWSEC segment is replaced with the FWSEC extracted from the current GPU's VBIOS.
+- `assets/display/BOOTX64.EFI` — v1.4.0 display EFI built from `wen111222333/cmp30hx-display-unlock` (GPL-2.0) and its cmpunlocker baseline, with the runtime feature-switch patch. It reads `\EFI\30HX\FEATURES.CFG` at boot and contains a base NVIDIA FWSEC; at install time that base segment is located by prefix+SHA-256 and replaced with the FWSEC extracted from the current GPU's VBIOS.
 - `assets/tools/Gen3Set.exe` — Gen3 setter from the display unlock project.
 - `assets/tools/GPU-Z.exe` — unmodified TechPowerUp GPU-Z from the legacy bundle.
 - `assets/app.ico` — icon from the legacy package.
 
-There is **no** bundled `display-override.rom` in v1.1.x–v1.3.x. The display override is generated during installation or USB rescue-disk creation from the VBIOS image read via NvAPI. The display-patch algorithm and constants live in `src/VbiosTools.cs`; its provenance is the GPL-2.0 display project listed above.
+There is **no** bundled `display-override.rom` in v1.1.x–v1.4.x. The display override is generated during installation or USB rescue-disk creation from the VBIOS image read via NvAPI. The display-patch algorithm and constants live in `src/VbiosTools.cs`; its provenance is the GPL-2.0 display project listed above. The feature file is not a static asset; the installer and USB builder write it from the selected options.
 
 ## Runtime requirements for VBIOS extraction
 
@@ -48,7 +48,15 @@ After building, an administrator can run:
 .\dist\CMP30HX-Unlocker-AllInOne.exe --vbios-selftest C:\Temp\cmp30hx-selftest
 ```
 
-This extracts the embedded display EFI template, reads the current VBIOS via NvAPI, rebuilds the display override, extracts FWSEC, patches the EFI in memory, and writes a report. It does not write ESP or the registry. An optional third argument selects an on-disk VBIOS image instead of NVAPI.
+This extracts the embedded display EFI template, reads the current VBIOS via NvAPI, rebuilds the display override, extracts FWSEC, locates the base FWSEC segment by prefix/SHA-256, patches the EFI in memory, and writes a report. It does not write ESP or the registry. An optional third argument selects an on-disk VBIOS image instead of NVAPI.
+
+## Runtime feature switches (v1.4.0)
+
+- The feature flags are in `InstallOptions` (`Gen3`, `ReBar`, `Sm`, `Media`, `Display`) and `AppPaths.DisplayFeaturesPath`.
+- `Installer.DeployEsp` writes `\EFI\30HX\FEATURES.CFG` with `TPC`, `MEDIA` and `DISPLAY` bits and synchronizes the old-EFI `tu116-tpc-unlock.txt`/`tu116-media.txt` markers.
+- `Installer.ApplyRegistry` writes the display VBIOS and full display/RM profile only when `Display` is true. When false it removes `vbios` and `AppPaths.DisplayOutputDwords`, while retaining `EnableGpuFirmware=0`, `RmDisableGspLoad=1` and the Gen3 `RMPcieLinkSpeed` setting.
+- `MainForm` loads the installed `config.ini` selection at startup; the U盘救援 stage writes the same feature file.
+- The display EFI reads the file before GPU mutation; a missing file keeps all three stages enabled. The source changes are the second patch documented below.
 
 ## Conflict detection, cleanup and uninstall (v1.3.0)
 
@@ -66,10 +74,10 @@ The GUI button `U盘救援` is compiled from `src/UsbRescue.cs` and `src/UsbResc
 
 Runtime path:
 
-1. Read the currently running VBIOS and build the display EFI/FWSEC, exactly as the installer does. This is done in a staging tree before the U 盘 is formatted.
+1. Read the currently running VBIOS and build the display EFI/FWSEC, exactly as the installer does. This is done in a staging tree before the U 盘 is formatted; the stage also gets the selected feature file and old-EFI markers.
 2. Quick-format the selected removable volume as FAT32 (`Format-Volume`).
 3. Run `bcdboot <Windows> /s <Drive>: /f UEFI` to create Windows Boot Manager/BCD on the U 盘. `/s` avoids creating a firmware boot entry.
-4. Copy the staged legacy EFI chain, markers, tool copy and readme over the volume.
+4. Copy the staged legacy EFI chain, markers, `EFI\30HX\FEATURES.CFG`, tool copy and readme over the volume.
 5. Verify required files and log `[USB]` messages to `install.log`.
 
 The feature has been tested on a temporary VHD (FAT32/MBR) for the format, bcdboot, chain-copy and BCD-file steps. A physical USB drive and a real USB UEFI boot have not yet been tested. The original working files can be inspected on the U 盘:
@@ -87,7 +95,7 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 
 ## Rebuilding the display EFI from source
 
-To rebuild the display EFI itself from source, follow `third_party/cmp30hx-display-unlock/efi/README.md`. It needs the user's stock VBIOS (for FWSEC), nv-uefi-unlocker v2.3.0-rc5 booter assets, and the cmpunlocker source at commit `dcdf63d9bce3000fe796f1b6d14155a44da5049d` plus the included patch. Those firmware inputs are not included in `third_party/`.
+To rebuild the display EFI itself from source, follow `third_party/cmp30hx-display-unlock/efi/README.md`. It needs the user's stock VBIOS (for FWSEC), nv-uefi-unlocker v2.3.0-rc5 booter assets, cmpunlocker at commit `dcdf63d9bce3000fe796f1b6d14155a44da5049d`, and both included patches (`cmpunlocker-30hx-display.patch` and `cmpunlocker-30hx-features.patch`). Those firmware inputs and the Rust toolchain are not included in `third_party/`. The tested feature build used Rust 1.101.0 and produced a 549,376-byte EFI; the C# tool locates the base FWSEC by content because its offset differs from the base build.
 
 ## Upstream source copies
 

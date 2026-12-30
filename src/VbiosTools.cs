@@ -52,7 +52,7 @@ namespace Cmp30HxAllInOne
         public const int FullDumpLength = 0xFFA00;
         public const int MinimumRomLength = 0x4E000;
         public const int FwsecLength = 0x9DF0;
-        public const int DisplayEfiFwsecOffset = 0x68B40;
+        private const string BaseFwsecPrefixHex = "3ec10000d96003000098990bf912c490";
         public const string BaseFwsecSha256 = "f63a4c7bc41b197962b92855d871a1a1723ef37410582e5579504ed1df00727b";
         public const string KnownStockRomSha256 = "107fab88d5c6f51a345bf0fe9ce7b3941631b43ed4ef80b7a7c5ba3e4b3a6d46";
         public const string KnownDisplayOverrideSha256 = "585ecb871016a4f02d64bb7e16bd32ce2f260115bb197c89af4fdc93ecba24cd";
@@ -551,19 +551,39 @@ namespace Cmp30HxAllInOne
             if (fwsecProd == null) throw new ArgumentNullException("fwsecProd");
             if (fwsecProd.Length != FwsecLength)
                 throw new InvalidDataException("提取到的 FWSEC 长度为 " + fwsecProd.Length + " B，不是显示 EFI 需要的 " + FwsecLength + " B。");
-            if (displayEfi.Length < DisplayEfiFwsecOffset + FwsecLength)
-                throw new InvalidDataException("显示 EFI 长度不足，无法写入 FWSEC。");
-            byte[] oldBlob = new byte[FwsecLength];
-            Buffer.BlockCopy(displayEfi, DisplayEfiFwsecOffset, oldBlob, 0, FwsecLength);
-            string oldHash = Sha256Hex(oldBlob);
-            if (!string.Equals(oldHash, BaseFwsecSha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("显示 EFI 中的基准 FWSEC 哈希不匹配（" + oldHash + "），拒绝修改。");
+            int fwsecOffset = FindBaseFwsecOffset(displayEfi);
+            if (fwsecOffset < 0)
+                throw new InvalidDataException("显示 EFI 中未找到预期的基准 FWSEC（SHA-256 " + BaseFwsecSha256 + "），拒绝修改。");
             string newHash = Sha256Hex(fwsecProd);
             byte[] result = (byte[])displayEfi.Clone();
-            Buffer.BlockCopy(fwsecProd, 0, result, DisplayEfiFwsecOffset, FwsecLength);
-            details = "显示 EFI FWSEC: " + (string.Equals(oldHash, newHash, StringComparison.OrdinalIgnoreCase) ? "无需修改" : "已用当前显卡 FWSEC 替换") +
-                      "；新 FWSEC sha256=" + newHash;
+            Buffer.BlockCopy(fwsecProd, 0, result, fwsecOffset, FwsecLength);
+            bool unchanged = string.Equals(newHash, BaseFwsecSha256, StringComparison.OrdinalIgnoreCase);
+            details = "显示 EFI FWSEC: " + (unchanged ? "无需修改" : "已用当前显卡 FWSEC 替换") +
+                      "；偏移=0x" + fwsecOffset.ToString("X") + "；新 FWSEC sha256=" + newHash;
             return result;
+        }
+
+        private static int FindBaseFwsecOffset(byte[] displayEfi)
+        {
+            byte[] prefix = Hex(BaseFwsecPrefixHex);
+            int found = -1;
+            for (int i = 0; i <= displayEfi.Length - FwsecLength; i++)
+            {
+                if (displayEfi[i] != prefix[0]) continue;
+                bool prefixOk = true;
+                for (int j = 1; j < prefix.Length; j++)
+                {
+                    if (displayEfi[i + j] != prefix[j]) { prefixOk = false; break; }
+                }
+                if (!prefixOk) continue;
+                byte[] block = new byte[FwsecLength];
+                Buffer.BlockCopy(displayEfi, i, block, 0, FwsecLength);
+                if (!string.Equals(Sha256Hex(block), BaseFwsecSha256, StringComparison.OrdinalIgnoreCase)) continue;
+                if (found >= 0)
+                    throw new InvalidDataException("显示 EFI 中存在多个匹配的基准 FWSEC，无法安全定位。");
+                found = i;
+            }
+            return found;
         }
     }
 }

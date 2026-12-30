@@ -54,7 +54,7 @@ namespace Cmp30HxAllInOne
             Controls.Add(title);
 
             Label desc = new Label();
-            desc.Text = "将写入：当前 CMP 30HX 解锁 UEFI 链、按当前 VBIOS 重建的显示解锁 EFI、Windows Boot Manager 副本。\r\n" +
+            desc.Text = "将写入：当前 CMP 30HX 解锁 UEFI 链、按当前 VBIOS 重建的显示 EFI、Windows Boot Manager 副本；功能开关采用主界面当前勾选。\r\n" +
                         "启动顺序：旧版解锁 EFI → 显示解锁 EFI → 本机 Windows。\r\n" +
                         "不写入固件启动项，也不改写内部 ESP。";
             desc.Location = Pt(24, 56);

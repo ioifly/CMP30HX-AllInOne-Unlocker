@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
@@ -136,14 +137,6 @@ namespace Cmp30HxAllInOne
             chkSm.Checked = true;
             chkMedia.Checked = true;
             chkDisplay.Checked = true;
-            // These three are included by the display EFI and cannot be deselected.
-            // Keep them enabled with AutoCheck=false so the check marks remain clearly visible.
-            chkSm.AutoCheck = false;
-            chkMedia.AutoCheck = false;
-            chkDisplay.AutoCheck = false;
-            chkSm.ForeColor = ColGreen;
-            chkMedia.ForeColor = ColGreen;
-            chkDisplay.ForeColor = ColGreen;
             featureGroup.Controls.Add(chkGen3);
             featureGroup.Controls.Add(chkRebar);
             featureGroup.Controls.Add(chkSm);
@@ -151,11 +144,11 @@ namespace Cmp30HxAllInOne
             featureGroup.Controls.Add(chkDisplay);
 
             lblNote = new Label();
-            lblNote.Text = "显示解锁的 EFI 会同时启用 24 SM 与 NVDEC/NVENC；绿色三项为固定启用（点击不会取消），Gen3 / ReBAR 可切换。";
+            lblNote.Text = "五项均可取消。关闭“显示输出解锁”后 30HX 不点亮显示器，也不会写入显示 VBIOS/专用配置；请确保有核显或第二显卡。";
             lblNote.ForeColor = ColDim;
             lblNote.AutoSize = false;
             lblNote.Location = Pt(22, 130);
-            lblNote.Size = Sz(800, 30);
+            lblNote.Size = Sz(800, 36);
             featureGroup.Controls.Add(lblNote);
 
             btnInstall = MakeButton("一键解锁并安装", 24, 404, 180, 44, ColAccent, Color.White, true);
@@ -198,7 +191,7 @@ namespace Cmp30HxAllInOne
             Controls.Add(logBox);
 
             Label footer = new Label();
-            footer.Text = "不刷写 SPI / VBIOS，不写 OTP。安装时提取当前显卡 VBIOS 并重建显示覆盖。";
+            footer.Text = "不刷写 SPI / VBIOS，不写 OTP。安装时提取当前 VBIOS；显示开启时重建并写入显示覆盖。";
             footer.ForeColor = ColDim;
             footer.AutoSize = true;
             footer.Location = Pt(24, 642);
@@ -207,9 +200,9 @@ namespace Cmp30HxAllInOne
             toolTip = new ToolTip();
             toolTip.SetToolTip(chkGen3, "由旧版解锁 EFI 提供 Gen3 能力；关闭则不写入 Gen3 marker，也不注册 Gen3Set 任务。");
             toolTip.SetToolTip(chkRebar, "由旧版解锁 EFI 放置 8 GiB BAR1；关闭则不写入 ReBAR marker。");
-            toolTip.SetToolTip(chkSm, "显示解锁的 EFI fuse 阶段会同时启用 24 SM；固定启用（点击不会取消）。");
-            toolTip.SetToolTip(chkMedia, "显示解锁的 EFI 同时解锁 NVDEC/NVENC；固定启用（点击不会取消）。");
-            toolTip.SetToolTip(chkDisplay, "DP（J1）/ DVI（J5）显示输出；固定启用（点击不会取消）。");
+            toolTip.SetToolTip(chkSm, "由旧版解锁 EFI 的 TPC marker 与显示 EFI 的 fuse 阶段共同控制；取消后不会清除 TPC 屏蔽，恢复原厂 SM 数。");
+            toolTip.SetToolTip(chkMedia, "由旧版解锁 EFI 的 media marker 与显示 EFI 的 fuse 阶段共同控制；取消后不会清除 NVDEC/NVENC 屏蔽。");
+            toolTip.SetToolTip(chkDisplay, "通过显示 EFI 的 TU116 显示阶段并提供 VBIOS 覆盖；取消后不点亮 30HX 显示器、不启用显示阶段或写入显示 VBIOS/专用配置。请确保有核显或第二显卡。");
             toolTip.SetToolTip(btnUsbRescue, "制作 U 盘启动/救援盘：格式化所选可移动 U 盘，写入解锁 EFI 链与 Windows Boot Manager 副本；不会新增固件启动项。");
             toolTip.SetToolTip(btnConflict, "检测本机 40HX/P104 系列解锁软件的启动项、ESP、任务、服务、程序目录残留及其与本项目的冲突；可备份后清除或还原。");
 
@@ -226,11 +219,12 @@ namespace Cmp30HxAllInOne
 
             AppendLog("CMP 30HX 全功能一键解锁 v" + AppPaths.AppVersion);
             AppendLog("参考 CMP30HXUnlocker v1.1 的单文件图形化部署方式；显示解锁部分基于 CMP 30HX display unlock。");
-            AppendLog("安装时会通过 NVAPI 从当前显卡提取运行中的 VBIOS，并据此重建显示覆盖与 FWSEC。");
+            AppendLog("安装时会通过 NVAPI 提取当前 VBIOS 并替换显示 EFI 的 FWSEC；显示输出开启时还会重建显示覆盖。");
             AppendLog("请先确认已安装可用的 CMP 30HX 驱动，并关闭 Secure Boot。");
             AppendLog("不再检查 VBIOS 版本；但驱动必须提供 NvAPI_GPU_GetVbiosImage。");
             AppendLog("支持制作 U 盘启动/救援盘；制作会格式化所选 U 盘，并从主板启动菜单选择该 U 盘启动。");
             AppendLog("支持 40HX/P104 解锁软件残留与冲突检测；清除前会自动备份，可还原上次清理。");
+            LoadInstalledOptions();
         }
 
         private Label MakeStatusLabel(int x, int y, int w, int h)
@@ -272,6 +266,57 @@ namespace Cmp30HxAllInOne
             return b;
         }
 
+        private void LoadInstalledOptions()
+        {
+            try
+            {
+                if (!File.Exists(AppPaths.ConfigFile)) return;
+                Dictionary<string, string> cfg = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string raw in File.ReadAllLines(AppPaths.ConfigFile))
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0 || line.StartsWith("#")) continue;
+                    int split = line.IndexOf('=');
+                    if (split <= 0) continue;
+                    cfg[line.Substring(0, split).Trim()] = line.Substring(split + 1).Trim();
+                }
+                string installed;
+                if (!cfg.TryGetValue("installed", out installed) || installed != "1") return;
+                bool value;
+                if (TryGetConfigBool(cfg, "gen3", out value)) chkGen3.Checked = value;
+                if (TryGetConfigBool(cfg, "rebar", out value)) chkRebar.Checked = value;
+                if (TryGetConfigBool(cfg, "sm", out value)) chkSm.Checked = value;
+                if (TryGetConfigBool(cfg, "media", out value)) chkMedia.Checked = value;
+                if (TryGetConfigBool(cfg, "display", out value)) chkDisplay.Checked = value;
+                AppendLog("已读取当前部署的功能开关；可调整后重新部署。");
+            }
+            catch (Exception ex)
+            {
+                AppendLog("读取当前部署配置失败，使用默认勾选: " + ex.Message);
+            }
+        }
+
+        private static bool TryGetConfigBool(Dictionary<string, string> cfg, string key, out bool value)
+        {
+            value = false;
+            string text;
+            if (!cfg.TryGetValue(key, out text)) return false;
+            if (text == "1") { value = true; return true; }
+            if (text == "0") { value = false; return true; }
+            return false;
+        }
+
+        private static string DescribeOptions(InstallOptions opt)
+        {
+            List<string> parts = new List<string>();
+            if (opt.Gen3) parts.Add("PCIe Gen3 x16");
+            if (opt.ReBar) parts.Add("8 GiB ReBAR");
+            if (opt.Sm) parts.Add("24 SM 开核");
+            if (opt.Media) parts.Add("NVDEC/NVENC");
+            if (opt.Display) parts.Add("DP/DVI 显示输出");
+            return parts.Count == 0 ? "未选择任何解锁功能" : string.Join("、", parts.ToArray());
+        }
+
         private void AppendLog(string message)
         {
             if (logBox == null || logBox.IsDisposed) return;
@@ -306,6 +351,9 @@ namespace Cmp30HxAllInOne
             btnReboot.Enabled = !_busy;
             chkGen3.Enabled = !_busy && !_statusBusy;
             chkRebar.Enabled = !_busy && !_statusBusy;
+            chkSm.Enabled = !_busy && !_statusBusy;
+            chkMedia.Enabled = !_busy && !_statusBusy;
+            chkDisplay.Enabled = !_busy && !_statusBusy;
         }
 
         private void RefreshStatus()
@@ -399,7 +447,7 @@ namespace Cmp30HxAllInOne
             else
             {
                 lblAction.ForeColor = ColGreen;
-                lblAction.Text = "已就绪：安装时自动提取当前 VBIOS 并重建显示覆盖（不会刷写 VBIOS / OTP）。";
+                lblAction.Text = "已就绪：安装时提取当前 VBIOS；显示开启时重建显示覆盖（不会刷写 VBIOS / OTP）。";
             }
 
             AppendLog("状态: " + device + " | " + st.DriverVersion + " | VBIOS=" + st.VbiosVersion +
@@ -412,23 +460,41 @@ namespace Cmp30HxAllInOne
         private void OnInstall()
         {
             if (_busy || _statusBusy || !_installAllowed) return;
-            string msg = "将部署：\n" +
-                         "  • PCIe Gen3 x16\n" +
-                         "  • 8 GiB ReBAR\n" +
-                         "  • 24 SM 开核（TPC 动态）\n" +
-                         "  • NVDEC / NVENC 视频编解码\n" +
-                         "  • DP / DVI 显示输出\n\n" +
-                         "安装时会从当前显卡提取运行中的 VBIOS，重建显示覆盖和显示 EFI 的 FWSEC。\n" +
-                         "不刷写 SPI/VBIOS，不写 OTP。安装完成后需要重启生效。\n\n是否继续？";
-            if (MessageBox.Show(this, msg, "确认部署", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            if (!chkGen3.Checked && !chkRebar.Checked && !chkSm.Checked && !chkMedia.Checked && !chkDisplay.Checked)
+            {
+                MessageBox.Show(this, "请至少选择一项解锁功能。", "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            StringBuilder msg = new StringBuilder();
+            msg.AppendLine("将部署以下已选功能：");
+            if (chkGen3.Checked) msg.AppendLine("  • PCIe Gen3 x16 链路解锁");
+            if (chkRebar.Checked) msg.AppendLine("  • 8 GiB ReBAR");
+            if (chkSm.Checked) msg.AppendLine("  • 24 SM 开核（TPC 动态）");
+            if (chkMedia.Checked) msg.AppendLine("  • NVDEC / NVENC 视频编解码");
+            if (chkDisplay.Checked) msg.AppendLine("  • DP / DVI 显示输出解锁");
+            if (!chkDisplay.Checked)
+            {
+                msg.AppendLine();
+                msg.AppendLine("警告：显示输出解锁已取消。安装后 30HX 不会点亮显示器，也不会启用显示阶段或写入显示 VBIOS/专用配置；");
+                msg.AppendLine("请确保本机有核显或第二张显卡可提供画面。");
+            }
+            msg.AppendLine();
+            msg.AppendLine("安装时会从当前显卡提取运行中的 VBIOS，并替换显示 EFI 中的 FWSEC；");
+            msg.AppendLine("显示输出开启时会同时生成并写入 VBIOS 覆盖和显示/RM profile。");
+            msg.AppendLine("不刷写 SPI/VBIOS，不写 OTP。安装完成后需要重启生效。");
+            msg.AppendLine();
+            msg.Append("是否继续？");
+            MessageBoxIcon confirmIcon = chkDisplay.Checked ? MessageBoxIcon.Question : MessageBoxIcon.Warning;
+            if (MessageBox.Show(this, msg.ToString(), "确认部署", MessageBoxButtons.YesNo, confirmIcon) != DialogResult.Yes)
                 return;
 
             InstallOptions opt = new InstallOptions();
             opt.Gen3 = chkGen3.Checked;
             opt.ReBar = chkRebar.Checked;
-            opt.Sm = true;
-            opt.Media = true;
-            opt.Display = true;
+            opt.Sm = chkSm.Checked;
+            opt.Media = chkMedia.Checked;
+            opt.Display = chkDisplay.Checked;
 
             _busy = true;
             UpdateButtons();
@@ -458,7 +524,11 @@ namespace Cmp30HxAllInOne
                     AppendLog("========== 部署完成，等待重启生效 ==========");
                     lblAction.ForeColor = ColGreen;
                     lblAction.Text = "部署完成，重启后生效。";
-                    if (MessageBox.Show(this, "部署完成。重启后解锁生效（Gen3 / ReBAR / 开核 / 视频 / 显示输出）。\n\n现在重启吗？", "CMP 30HX", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    string complete = "部署完成，重启后生效：\n\n" + DescribeOptions(opt) + "\n\n";
+                    if (!opt.Display)
+                        complete += "注意：显示输出解锁已关闭，30HX 不点亮显示器；请使用核显或第二显卡。\n\n";
+                    complete += "现在重启吗？";
+                    if (MessageBox.Show(this, complete, "CMP 30HX", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                     {
                         RebootNow();
                         return;
@@ -550,6 +620,11 @@ namespace Cmp30HxAllInOne
                     "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+            if (!chkGen3.Checked && !chkRebar.Checked && !chkSm.Checked && !chkMedia.Checked && !chkDisplay.Checked)
+            {
+                MessageBox.Show(this, "请至少选择一项解锁功能后再制作 U 盘救援盘。", "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
 
             List<RemovableDriveInfo> drives = UsbRescue.ListRemovableDrives();
             if (drives.Count == 0)
@@ -567,18 +642,21 @@ namespace Cmp30HxAllInOne
             }
             if (target == null) return;
 
-            string confirm = "即将格式化 " + target.Display + "。\n\n" +
-                             "该 U 盘上的所有数据都会被清空，操作不可撤销。\n\n" +
-                             "确认继续制作 U 盘启动/救援盘吗？";
-            if (MessageBox.Show(this, confirm, "确认格式化 U 盘", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
-                return;
-
             InstallOptions opt = new InstallOptions();
             opt.Gen3 = chkGen3.Checked;
             opt.ReBar = chkRebar.Checked;
-            opt.Sm = true;
-            opt.Media = true;
-            opt.Display = true;
+            opt.Sm = chkSm.Checked;
+            opt.Media = chkMedia.Checked;
+            opt.Display = chkDisplay.Checked;
+
+            string confirm = "即将格式化 " + target.Display + "。\n\n" +
+                             "该 U 盘上的所有数据都会被清空，操作不可撤销。\n\n" +
+                             "将写入的功能：" + DescribeOptions(opt) + "\n";
+            if (!opt.Display)
+                confirm += "\n警告：显示输出解锁已关闭。从该 U 盘启动时 30HX 不会点亮显示器，请确保有核显或第二显卡。\n";
+            confirm += "\n确认继续制作 U 盘启动/救援盘吗？";
+            if (MessageBox.Show(this, confirm, "确认格式化 U 盘", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
 
             _busy = true;
             UpdateButtons();

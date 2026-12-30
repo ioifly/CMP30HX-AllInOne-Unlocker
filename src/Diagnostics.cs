@@ -42,6 +42,9 @@ namespace Cmp30HxAllInOne
                 {
                     sb.AppendLine("oldEfi=" + File.Exists(AppPaths.EspFile(esp, AppPaths.OldEntryPath)));
                     sb.AppendLine("displayEfi=" + File.Exists(AppPaths.EspFile(esp, AppPaths.DisplayEfiPath)));
+                    string featurePath = AppPaths.EspFile(esp, AppPaths.DisplayFeaturesPath);
+                    sb.AppendLine("displayFeatures=" + File.Exists(featurePath) +
+                                  (File.Exists(featurePath) ? " " + File.ReadAllText(featurePath).Replace("\r", " ").Replace("\n", " | ") : ""));
                     sb.AppendLine("tx.ini=" + File.Exists(AppPaths.EspFile(esp, "\\tx.ini")));
                     sb.AppendLine("chain-target=" + File.Exists(AppPaths.EspFile(esp, "\\chain-target.txt")));
                 }

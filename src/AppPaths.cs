@@ -5,7 +5,7 @@ namespace Cmp30HxAllInOne
 {
     internal static class AppPaths
     {
-        public const string AppVersion = "1.3.0";
+        public const string AppVersion = "1.4.0";
 
         public static readonly string CommonData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         public static readonly string InstallDir = Path.Combine(CommonData, "CMP30HX-Unlocker");
@@ -23,6 +23,7 @@ namespace Cmp30HxAllInOne
         public const string OldEntryPath = "\\EFI\\CMP30HX\\CMP30HX.EFI";
         public const string DisplayEntryDesc = "CMP30HX NOFLR Display";
         public const string DisplayEfiPath = "\\EFI\\30HX\\BOOTX64.EFI";
+        public const string DisplayFeaturesPath = "\\EFI\\30HX\\FEATURES.CFG";
         public const string WindowsEntryDesc = "Windows Boot Manager";
         public const string ChainBootTask = "CMP30HX-ChainBootNext";
         public const string DisplayBootTask = "CMP30HX-DisplayBootNext";
@@ -46,6 +47,7 @@ namespace Cmp30HxAllInOne
         {
             "\\EFI\\CMP30HX\\CMP30HX.EFI",
             "\\EFI\\30HX\\BOOTX64.EFI",
+            "\\EFI\\30HX\\FEATURES.CFG",
             "\\EFI\\40HX\\REBAR.CFG",
             "\\tx.ini",
             "\\chain-target.txt",
@@ -70,6 +72,20 @@ namespace Cmp30HxAllInOne
             "RMDisableDispClkDisablement", "RmDispLowPowerFeatures",
             "RmDispInitLatencyDispclkOptimization", "RMI2cValidatedPortMask",
             "RMI2cRevalidateDdcPortWAR", "RMPcieLinkSpeed"
+        };
+
+        // Values that exist to make the DP/DVI output profile work. When the
+        // display-output feature is disabled these are cleared, while the
+        // CPU-RM/GSP-off settings and Gen3 link-speed value are retained for
+        // the other unlock features.
+        public static readonly string[] DisplayOutputDwords = new string[]
+        {
+            "AdapterType", "EnableMsHybrid", "RmDpuHdcpOffload", "RmDisableHdcp22",
+            "RMHdcpOffload", "RMDisableDispNotifyCfgCmd", "RMEnableIMP",
+            "RmDisableDisplayMux", "RMDisableOptimalPowerForPadlinkPll",
+            "RMDisableDispClkDisablement", "RmDispLowPowerFeatures",
+            "RmDispInitLatencyDispclkOptimization", "RMI2cValidatedPortMask",
+            "RMI2cRevalidateDdcPortWAR"
         };
 
         public static string EspFile(string espRoot, string relative)

@@ -93,8 +93,6 @@ namespace Cmp30HxAllInOne
         public static void PrepareStage(string stageRoot, InstallOptions opt, Action<string> log)
         {
             if (opt == null) opt = new InstallOptions();
-            if (!opt.Display || !opt.Sm || !opt.Media)
-                throw new InvalidOperationException("U 盘救援链固定启用显示、24 SM 与 NVDEC/NVENC 解锁。");
             if (string.IsNullOrEmpty(stageRoot)) throw new ArgumentNullException("stageRoot");
 
             string stage = Path.GetFullPath(stageRoot);
@@ -183,6 +181,7 @@ namespace Cmp30HxAllInOne
                 WriteMarker(stage, "tu116-rebar.txt", "CMP30HX_TU116_REBAR_8G=1", opt.ReBar);
                 WriteMarker(stage, "tu116-tpc-unlock.txt", "CMP30HX_TU116_TPC_DYNAMIC_24SM=1", opt.Sm);
                 WriteMarker(stage, "tu116-media.txt", "CMP30HX_TU116_MEDIA_UNLOCK=1", opt.Media);
+                WriteText(Path.Combine(stage, "EFI\\30HX\\FEATURES.CFG"), Installer.DisplayFeaturesText(opt));
                 // The display EFI's optional ReBAR.CFG would conflict with the old-EFI ReBAR switch.
                 string rebarCfg = Path.Combine(stage, "EFI\\40HX\\REBAR.CFG");
                 if (File.Exists(rebarCfg)) File.Delete(rebarCfg);
@@ -275,8 +274,13 @@ namespace Cmp30HxAllInOne
             sb.AppendLine("  4. 启动链：旧版解锁 EFI -> 显示解锁 EFI -> U 盘上的 Windows Boot Manager -> 本机 Windows。");
             sb.AppendLine();
             sb.AppendLine("本次构建选项");
-            sb.AppendLine("  Gen3=" + (opt.Gen3 ? "on" : "off") + "，ReBAR=" + (opt.ReBar ? "on" : "off") +
-                          "，24SM/NVDEC/NVENC/DP+DVI 固定 on。");
+            sb.AppendLine("  Gen3=" + (opt.Gen3 ? "on" : "off") +
+                          "，ReBAR=" + (opt.ReBar ? "on" : "off") +
+                          "，24SM/TPC=" + (opt.Sm ? "on" : "off") +
+                          "，NVDEC/NVENC=" + (opt.Media ? "on" : "off") +
+                          "，DP/DVI 显示输出=" + (opt.Display ? "on" : "off") + "。");
+            if (!opt.Display)
+                sb.AppendLine("  显示输出关闭：从本 U 盘启动时 30HX 不点亮显示器，请使用核显或第二显卡。");
             sb.AppendLine();
             sb.AppendLine("重要说明");
             sb.AppendLine("  - 制作本 U 盘时已将其格式化为 FAT32，U 盘上的原有数据已被清空。");
@@ -285,7 +289,7 @@ namespace Cmp30HxAllInOne
             sb.AppendLine("    U 盘启动时通过主板启动菜单选择即可。");
             sb.AppendLine("  - U 盘上的 Windows Boot Manager/BCD 由 Windows 的 bcdboot /s 生成，指向本机");
             sb.AppendLine("    已安装的 Windows。它仍要求本机 Windows 分区可用。");
-            sb.AppendLine("  - Windows 中的显示 VBIOS 覆盖（注册表 vbios）和启动任务仍在内部安装中。");
+            sb.AppendLine("  - Windows 中的显示 VBIOS 覆盖（注册表 vbios，若内部安装启用了显示输出）和启动任务仍在内部安装中。");
             sb.AppendLine("    如果内部安装已损坏或显示/Gen3 未生效，进入 Windows 后运行");
             sb.AppendLine("    C:\\ProgramData\\CMP30HX-Unlocker\\CMP30HX-Unlocker.exe 并点击“重新部署 / 修复”。");
             if (toolIncluded)
@@ -314,8 +318,6 @@ namespace Cmp30HxAllInOne
             char d = char.ToUpperInvariant(letter);
             if (d < 'A' || d > 'Z') throw new ArgumentException("无效的 U 盘盘符。", "letter");
             if (opt == null) opt = new InstallOptions();
-            if (!opt.Display || !opt.Sm || !opt.Media)
-                throw new InvalidOperationException("U 盘救援链固定启用显示、24 SM 与 NVDEC/NVENC 解锁。");
 
             string root = d + ":\\";
             DriveInfo di = new DriveInfo(root);
@@ -435,6 +437,7 @@ namespace Cmp30HxAllInOne
                 "EFI\\Boot\\BOOTX64.EFI",
                 "EFI\\CMP30HX\\CMP30HX.EFI",
                 "EFI\\30HX\\BOOTX64.EFI",
+                "EFI\\30HX\\FEATURES.CFG",
                 "EFI\\Microsoft\\Boot\\bootmgfw.efi",
                 "EFI\\Microsoft\\Boot\\BCD",
                 "tx.ini",

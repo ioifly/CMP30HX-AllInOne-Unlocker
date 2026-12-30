@@ -9,15 +9,31 @@ firmware BootNext
 \EFI\CMP30HX\CMP30HX.EFI              旧版 CMP30HX Unlocker EFI (legacy asset)
         │  reads \tx.ini, \tu116-*.txt, \chain-target.txt
         ▼
-\EFI\30HX\BOOTX64.EFI                 显示解锁 EFI (built from cmpunlocker + display patch)
-        │  display fuse shadows, DispPLL/UPHY/HPD/AUX, HANDOFF_READY
+\EFI\30HX\BOOTX64.EFI                 显示 EFI (built from cmpunlocker + display patch + feature patch)
+        │  reads \EFI\30HX\FEATURES.CFG; optional TPC/video/display stages; HANDOFF_READY
         ▼
 \EFI\Microsoft\Boot\bootmgfw.efi      Windows Boot Manager
 ```
 
-- 旧 EFI 的 `tu116-gen3.txt`、`tu116-rebar.txt`、`tu116-tpc-unlock.txt`、`tu116-media.txt` 控制 Gen3/ReBAR/开核/视频。当前 GUI 中 Gen3 和 ReBAR 可切换，开核/视频固定写 marker。
+- 旧 EFI 的 `tu116-gen3.txt`、`tu116-rebar.txt`、`tu116-tpc-unlock.txt`、`tu116-media.txt` 控制 Gen3/ReBAR/TPC 开核/视频。v1.4.0 起五项功能都可在 GUI 取消；TPC/media marker 与显示 EFI 的 `\EFI\30HX\FEATURES.CFG` 同步。
 - `chain-target.txt` 指向显示 EFI。旧 EFI 加载它；显示 EFI 完成显示 bring-up 后再链 Windows。
-- 显示 EFI 自带的 fuse 阶段还会执行 TPC/视频解锁，因此当前即使去掉旧 EFI 的 TPC marker，显示解锁运行时仍可能给到 24 SM / 视频。这是当前“开核/视频固定”限制的来源；要真正可选，需要重新构建显示 EFI。
+- 显示 EFI 从 `\EFI\30HX\FEATURES.CFG` 读取 `TPC`、`MEDIA`、`DISPLAY` 三个位（文件缺失时全部为 `1`，保持旧行为）。`DISPLAY=0` 时显示 EFI 仍完成 fuse 交接和 Windows 链加载，但跳过 TU116 显示阶段。
+- 显示关闭时安装器不写入 `vbios` 覆盖和显示专用 RM 键，但保留 CPU-RM/GSP-off 与 Gen3 设置；因此 30HX 不再输出画面，Windows 需要核显或第二显卡显示。
+
+### Runtime feature file
+
+`\EFI\30HX\FEATURES.CFG` (exact file content; comments are not supported):
+
+```text
+CMP30HX_FEATURES_V1
+TPC=1
+MEDIA=1
+DISPLAY=1
+```
+
+`TPC`, `MEDIA` and `DISPLAY` control the 24 SM TPC unlock, NVDEC/NVENC fuse unlock and TU116 DP/DVI display stage respectively.
+
+The display EFI prints `CMPUNLOCKER-FEATURES: POLICY ...`, `CMPUNLOCKER-FEATURES: tpc=... media=... display=...` and a post-stage `FUSE_FEATURES ... ndec_opt=... nvenc_opt=... video_opt=...` record. The code is in the v1.4.0 `cmpunlocker-30hx-features.patch`; details are in `third_party/cmp30hx-display-unlock/efi/README.md`.
 
 ## Windows tasks and guard
 
@@ -38,7 +54,7 @@ firmware BootNext
 - Uses the NVIDIA RM escape interface (`\\.\NvAdminDevice`) to request PCIe Gen3 after the driver is ready.
 - Verified via `LastTaskResult=0` and RM status in tests.
 
-## Installer sequence (v1.1.1 logic; unchanged in v1.2.0/v1.3.0)
+## Installer sequence (v1.1.1 base; v1.4.0 adds feature switches)
 
 1. Validate admin rights, CMP 30HX (`10DE:2189`) display class key, Secure Boot off, and the display driver.
 2. Extract embedded assets (legacy EFI/payloads, display EFI template, tools, licenses) to a staging directory.
@@ -46,12 +62,12 @@ firmware BootNext
 4. Normalize the VBIOS image to the 327,168-byte Option ROM layout. A NVAPI running-image chain can be shorter than the full Option ROM (real stock images are 326,656 B); the installer pads the missing trailing bytes with 0xFF. A 1,047,040-byte full dump is also accepted via extraction at 0x28600. Validate PCI ID `10DE:2189`.
 5. Extract the 40,432-byte FWSEC from that Option ROM (for the table/code+data layout) and check its metadata against the display-EFI loader constants.
 6. Rebuild the 327,168-byte display override from the same Option ROM using the C# port of the display project's patch set.
-7. Patch the FWSEC bytes inside the display EFI template (base FWSEC offset `0x68B40`; the shipped baseline segment SHA-256 is checked before replacement).
+7. Locate and patch the FWSEC bytes inside the display EFI template by its pinned prefix and SHA-256 (the v1.4.0 EFI places the base segment at `0x6B2F0`; no fixed offset is assumed).
 8. Mount ESP, find/reuse the legacy CMP30HX Unlock boot entry, and back up registry, Boot variables, ESP files and task XMLs.
 9. Save the generated VBIOS/FWSEC/EFI artifacts to the backup folder.
 10. Copy the app, tools and licenses into `C:\ProgramData\CMP30HX-Unlocker\`.
-11. Write the patched display EFI and markers to ESP; write the generated display override and display/RM profile to the GPU class key.
-12. Install/refresh the SYSTEM tasks, write `config.ini`, set one-shot `BootNext` to the legacy unlock entry, and remove staging.
+11. Write the patched display EFI, feature file and markers to ESP. Write the generated display override and full display/RM profile only when `DISPLAY=1`; when `DISPLAY=0`, remove `vbios` and the display-only RM keys while keeping the CPU-RM/GSP-off and Gen3 settings.
+12. Install/refresh the SYSTEM tasks, write `config.ini` (including all five feature switches), set one-shot `BootNext` to the legacy unlock entry, and remove staging.
 
 The installer does not install or modify a driver, does not flash the VBIOS/SPI, and does not write OTP/fuses.
 
@@ -64,6 +80,7 @@ The GUI button `U盘救援` invokes `UsbRescue.Create` after an explicit drive s
    - read the current VBIOS via `NvAPI_GPU_GetVbiosImage` and normalize it;
    - extract FWSEC and rebuild the display override;
    - patch the display EFI template with that FWSEC;
+   - write `\EFI\30HX\FEATURES.CFG` from the current GUI options and synchronize the TPC/media markers;
    - write the legacy EFI at both `\EFI\Boot\BOOTX64.EFI` and `\EFI\CMP30HX\CMP30HX.EFI`;
    - copy the legacy payloads, markers, `tx.ini`, and a `chain-target.txt` pointing to `\EFI\30HX\BOOTX64.EFI`;
    - include a copy of the running tool, licenses, build info, and a USB readme.
@@ -84,7 +101,7 @@ firmware USB boot (or generic \EFI\Boot fallback)
 
 The display EFI's `handoff.rs` prefers `\EFI\Microsoft\Boot\bootmgfw.efi` on its own volume, which is why the USB gets a bcdboot-generated copy. If that file is absent, the display EFI can search other volumes, but the rescue flow deliberately makes the USB self-contained.
 
-The builder writes no UEFI Boot variables (`BootXXXX`, `BootOrder`, `BootNext`) and does not mount or modify the internal ESP. It does not write the Windows registry VBIOS override or the Windows startup tasks; those remain part of the existing internal installation. A Windows system partition that cannot boot cannot be repaired by this USB; the USB only provides a boot chain into an otherwise available Windows installation.
+The builder writes no UEFI Boot variables (`BootXXXX`, `BootOrder`, `BootNext`) and does not mount or modify the internal ESP. It does not write the Windows registry VBIOS override or the Windows startup tasks; those remain part of the existing internal installation. The USB boot chain still includes the display EFI when `DISPLAY=0` because that image also performs the fuse/Windows handoff; its display stage is skipped by the feature file. A Windows system partition that cannot boot cannot be repaired by this USB; the USB only provides a boot chain into an otherwise available Windows installation.
 
 ## Conflict detection, cleanup and restore (v1.3.0)
 
@@ -144,12 +161,12 @@ The full uninstall intentionally does not delete P104Unlock state, 40HX files in
   - display patch PADCTL sites must total 25 (stock or already-patched form);
   - FWSEC must extract as 40,432 bytes and its descriptor must match the display EFI's loader constants (`IMEMLoadSize=0x9A00`, `DMEMLoadSize=0x3F0`, `IMEMSecBase=0x400`, `IMEMSecSize=0x9600`, etc.).
   - If these checks fail, installation aborts before mounting ESP or writing the registry.
-- The display override is written to the GPU class-key `vbios` value and is read by the Windows driver. The display EFI is written to `\EFI\30HX\BOOTX64.EFI` on ESP.
+- The display override is always built and backed up from the current running VBIOS, but it is written to the GPU class-key `vbios` value only when display output is enabled; the Windows driver reads it in that mode. The display EFI is always written to `\EFI\30HX\BOOTX64.EFI` on ESP; its feature file controls the TPC/video/display stages.
 - Only VBIOS `90.16.58.00.21` has been hardware-validated. Other 30HX VBIOS versions may share the layout but are experimental; the version string itself is no longer checked.
 
 ## Display/RM registry profile
 
-The installed display profile uses `EnableGpuFirmware=0`, `RmDisableGspLoad=1`, `RMEnableIMP=0`, display fuse/mux/DDC keys, `RMPcieLinkSpeed=5` (Gen3), etc. The generated 327,168-byte display override is stored in the binary `vbios` value. A driver reinstall can recreate the GPU class key and erase these values; re-run the installer after driver changes.
+The full display-enabled profile uses `EnableGpuFirmware=0`, `RmDisableGspLoad=1`, `RMEnableIMP=0`, display fuse/mux/DDC keys, `RMPcieLinkSpeed=5` (Gen3), etc. The generated 327,168-byte display override is stored in the binary `vbios` value. When display output is disabled, `src/AppPaths.cs::DisplayOutputDwords` are removed along with `vbios`, but `EnableGpuFirmware=0`, `RmDisableGspLoad=1` and `RMPcieLinkSpeed` (per the Gen3 switch) are retained for the other unlock features. A driver reinstall can recreate the GPU class key and erase these values; re-run the installer after driver changes.
 
 ## Tests and evidence
 
@@ -157,8 +174,8 @@ See [VERIFICATION.md](VERIFICATION.md).
 
 ## Known design limits
 
-- Display output is required by this integration; it is not a no-display mode.
-- 24 SM/video/display are forced on by the current display EFI.
+- Display-off is a supported mode, but the 30HX no longer provides display output; an iGPU or second GPU is required to see the system. The display EFI and boot chain are still used for the fuse handoff.
+- 24 SM, video and display are separately controlled by `\EFI\30HX\FEATURES.CFG`; a missing feature file defaults to all three enabled, and older display EFIs ignore it.
 - The VBIOS patch still depends on the 30HX TU116 Option ROM layout and FWSEC metadata; the version check itself is removed, but structurally incompatible VBIOS images are rejected.
 - The NVAPI running image can be shorter than the full Option ROM (real stock: 326,656 B). v1.1.1 fills trailing 0xFF padding to 327,168 B; the image must still contain all data through the patch/checksum region (≥0x4E000 B).
 - Reading the on-GPU image via NvAPI returns the running image, not the SPI flash backup.
@@ -168,3 +185,5 @@ See [VERIFICATION.md](VERIFICATION.md).
 - Conflict detection covers known/common 40HX/P104 remnants and common program search roots only; it is not a comprehensive forensic scanner. 40HX GPU-level display/power registry profile and P104Unlock `.state` recovery data are handled cautiously and documented in the README.
 - The v1.2.0 USB builder requires a mounted removable volume with a drive letter, Windows `Format-Volume` FAT32 support, and `bcdboot`. It has been exercised on a temporary VHD but not yet on a physical USB drive or an actual USB UEFI boot.
 - The USB builder does not add firmware boot entries, so starting from the USB depends on the motherboard's firmware boot menu/enumeration of the device.
+- v1.4.0 verified the 24SM/video/display switches with real reboots, CUDA SM counts, fuse register logs and EFI logs; no actual media playback/encode workload was run. No physical USB boot was tested for the new feature file.
+- The final all-on boot used the final EFI and all-on configuration; the installed UI executable was subsequently updated to the release build with a shortened hint text only.

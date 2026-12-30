@@ -28,12 +28,12 @@
 - 仓库：<https://github.com/wen111222333/cmp30hx-display-unlock>
 - 许可：**GPL-2.0**（上游 `LICENSE`；本仓库 `third_party/cmp30hx-display-unlock/` 中保留源码副本）
 - 本项目使用的成果：
-  - `assets/display/BOOTX64.EFI`：由该仓库的显示解锁补丁在本地构建的显示 EFI；
+  - `assets/display/BOOTX64.EFI`：由该仓库的显示解锁补丁在本地构建的显示 EFI，并附加本项目 v1.4.0 的运行时功能开关补丁（`cmpunlocker-30hx-features.patch`）；
   - 显示 VBIOS 覆盖的构建算法与校准常量：安装时由本项目的 C# 移植实现（`src/VbiosTools.cs`）从当前显卡的 VBIOS 动态生成，不再随仓库内嵌固定覆盖 ROM；
   - `assets/tools/Gen3Set.exe`：该仓库 `tools/gen3set` 构建的 Gen3 设置工具；
   - 显示 fuse-shadow、显示/RM 注册表 profile、NOFLR 链路和安装/验证逻辑研究。
-- 上游源码副本位于 `third_party/cmp30hx-display-unlock/`（不含 NVIDIA 固件输入；构建方法见其 `efi/README.md`）。
-- 说明：本项目内嵌的显示 EFI 模板是本机重建版（`544,768 B`，SHA-256 `AE77228C…`）；上游测试二进制与本地重建的 PE 头时间戳可能不同。模板中的基准 FWSEC 会在安装时由当前显卡 VBIOS 中提取的 FWSEC 替换。
+- 上游源码副本位于 `third_party/cmp30hx-display-unlock/`（不含 NVIDIA 固件输入；构建方法见其 `efi/README.md`），包含原始显示补丁和 v1.4.0 功能开关补丁。
+- 说明：本项目内嵌的显示 EFI 模板是本机重建版（`549,376 B`，SHA-256 `9C40756D…`）；上游测试二进制与本地重建的 PE 头时间戳可能不同。模板中的基准 FWSEC 会在安装时按前缀+SHA-256 动态定位并由当前显卡 VBIOS 中提取的 FWSEC 替换。
 
 ## 3. physicsdolphin/nv-uefi-unlocker
 

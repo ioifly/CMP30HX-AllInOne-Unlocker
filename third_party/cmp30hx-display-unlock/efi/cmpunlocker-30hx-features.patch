@@ -1,0 +1,352 @@
+diff --git a/windows/efi-rust/app/src/fuse.rs b/windows/efi-rust/app/src/fuse.rs
+index 9d7f11c..d53d78b 100644
+--- a/windows/efi-rust/app/src/fuse.rs
++++ b/windows/efi-rust/app/src/fuse.rs
+@@ -6,7 +6,7 @@ use crate::{
+ };
+ use alloc::vec::Vec;
+ use cmp40_efi_core::{
+-    fuse::{self, GateSnapshot, MmioIo, Profile, FUSE_SHADOW_COUNT},
++    fuse::{self, FeatureFlags, GateSnapshot, MmioIo, Profile, FUSE_SHADOW_COUNT},
+     pci::{Bdf, Config},
+     pcie::{Device, Io, ReadIo},
+ };
+@@ -261,6 +261,7 @@ pub fn execute(
+     mmio: &mut Mmio,
+     snapshot: &GateSnapshot,
+     devid_swap: bool,
++    features: FeatureFlags,
+     output: &mut Output,
+ ) -> Result<(), Status> {
+     let roots = RebarRoots::collect(pci).ok();
+@@ -288,7 +289,7 @@ pub fn execute(
+         roots,
+         trace,
+     };
+-    let report = fuse::run(&mut backend, snapshot, shadows, devid_swap);
++    let report = fuse::run_with_features(&mut backend, snapshot, shadows, devid_swap, features);
+     handoff_cleanup(backend.mmio, output);
+     if report.result.is_err() {
+         output.diagnostic();
+@@ -313,6 +314,15 @@ pub fn execute(
+         report.gsp_scp,
+         report.wdata,
+     ))?;
++    output.write(format_args!(
++        "FUSE_FEATURES tpc={} media={} display={} ndec_opt={:08x} nvenc_opt={:08x} video_opt={:08x}\n",
++        features.tpc,
++        features.media,
++        features.display,
++        backend.mmio.read32(fuse::FUSE_OPT_NVDEC_DISABLE),
++        backend.mmio.read32(fuse::FUSE_OPT_NVENC_DISABLE),
++        backend.mmio.read32(fuse::FUSE_OPT_VIDEO_21274),
++    ))?;
+     for (gate, gate_report) in snapshot.profile.gates().iter().zip(report.gates) {
+         output.write(format_args!(
+             "FUSE_GATE {} addr={:08x} before={:08x} post={:08x} restore={:08x} after={:08x} status={:?}\n",
+diff --git a/windows/efi-rust/app/src/policy.rs b/windows/efi-rust/app/src/policy.rs
+index 66504b5..f63cf1d 100644
+--- a/windows/efi-rust/app/src/policy.rs
++++ b/windows/efi-rust/app/src/policy.rs
+@@ -111,6 +111,83 @@ pub fn display_requested(swap: bool) -> cmp40_efi_core::fuse::Profile {
+     profile
+ }
+ 
++/// Optional per-feature switches for the CMP 30HX display EFI.
++///
++/// The installer writes `\EFI\30HX\FEATURES.CFG` next to the display EFI. A
++/// missing file keeps the historical behaviour (all three stages enabled) so
++/// older chains and existing USB rescue media continue to work after an EFI
++/// update. A present-but-invalid file also falls back to all-enabled and is
++/// reported in the log.
++#[cfg(feature = "unlock")]
++pub fn features_requested() -> cmp40_efi_core::fuse::FeatureFlags {
++    use cmp40_efi_core::fuse::FeatureFlags;
++    let Ok(image) = protocol::<LoadedImage>(boot::image_handle()) else {
++        return FeatureFlags::ALL;
++    };
++    let policy = read_policy(
++        &image,
++        cstr16!("\\EFI\\30HX\\FEATURES.CFG"),
++        parse_features,
++    );
++    let found = policy.as_ref().map(|parsed| parsed.is_some());
++    let flags = match policy.as_ref() {
++        Ok(Some(parsed)) => *parsed,
++        _ => FeatureFlags::ALL,
++    };
++    crate::cprintln!(
++        "CMPUNLOCKER-FEATURES: POLICY file={:?} tpc={} media={} display={}",
++        found,
++        flags.tpc,
++        flags.media,
++        flags.display
++    );
++    flags
++}
++
++#[cfg(feature = "unlock")]
++fn parse_features(bytes: &[u8]) -> Option<cmp40_efi_core::fuse::FeatureFlags> {
++    use cmp40_efi_core::fuse::FeatureFlags;
++    let text = core::str::from_utf8(bytes).ok()?;
++    let mut flags = FeatureFlags::ALL;
++    let mut header = false;
++    let mut saw_feature = false;
++    for raw in text.lines() {
++        let line = raw.trim();
++        if line.is_empty() {
++            continue;
++        }
++        if line == "CMP30HX_FEATURES_V1" {
++            header = true;
++            continue;
++        }
++        if let Some(value) = line.strip_prefix("TPC=") {
++            flags.tpc = parse_bit(value)?;
++            saw_feature = true;
++        } else if let Some(value) = line.strip_prefix("MEDIA=") {
++            flags.media = parse_bit(value)?;
++            saw_feature = true;
++        } else if let Some(value) = line.strip_prefix("DISPLAY=") {
++            flags.display = parse_bit(value)?;
++            saw_feature = true;
++        } else {
++            return None;
++        }
++    }
++    if !header || !saw_feature {
++        return None;
++    }
++    Some(flags)
++}
++
++#[cfg(feature = "unlock")]
++fn parse_bit(value: &str) -> Option<bool> {
++    match value {
++        "0" => Some(false),
++        "1" => Some(true),
++        _ => None,
++    }
++}
++
+ pub fn options() -> Result<UnlockOptions, Status> {
+     let image = protocol::<LoadedImage>(boot::image_handle())?;
+     UnlockOptions::parse(image.load_options_as_bytes().unwrap_or(&[]))
+diff --git a/windows/efi-rust/app/src/unlock.rs b/windows/efi-rust/app/src/unlock.rs
+index a263644..a335ed4 100644
+--- a/windows/efi-rust/app/src/unlock.rs
++++ b/windows/efi-rust/app/src/unlock.rs
+@@ -11,7 +11,7 @@ use crate::{
+ use alloc::vec::Vec;
+ use cmp40_efi_core::{
+     allocation::HighSlots,
+-    fuse::Profile,
++    fuse::{FeatureFlags, Profile},
+     metadata::{self, DmaAddresses, SignatureKind, WprMetadata},
+     options::UnlockOptions,
+     pci::Config,
+@@ -27,6 +27,7 @@ struct RunOptions {
+     rebar: bool,
+     fuse: Option<Profile>,
+     devid_swap: bool,
++    features: FeatureFlags,
+ }
+ 
+ #[derive(Clone, Copy)]
+@@ -131,6 +132,7 @@ fn entry_variant(image: ComputeImage) -> Status {
+     crate::cprintln!("CMPUNLOCKER: LOG_MODE trace={} GPU_WRITES=0", options.trace);
+     // Cache the policies on this image's volume before any GPU mutation.
+     let rebar_requested = policy::rebar_requested();
++    let features = policy::features_requested();
+     let full = control == Control::Full;
+     // A distinct literal per image lets the installer recognize FULL even
+     // when both binaries retain the same shared Fuse logging code.
+@@ -150,6 +152,7 @@ fn entry_variant(image: ComputeImage) -> Status {
+         // below because the TU116 four-d27 payload is already gate-complete.
+         fuse: full.then_some(Profile::Standard),
+         devid_swap,
++        features,
+     };
+     // Resolve all targets without any writes. No-device QEMU exits here.
+     let mut gpus = match Pci::discover_all() {
+@@ -283,6 +286,10 @@ fn run(
+         "CMPUNLOCKER-DISPLAY: profile={:?}\n",
+         options.fuse
+     ))?;
++    output.write(format_args!(
++        "CMPUNLOCKER-FEATURES: tpc={} media={} display={}\n",
++        options.features.tpc, options.features.media, options.features.display
++    ))?;
+     if gpus.len() > 1 {
+         output.write(format_args!("TARGET_COUNT {}\n", gpus.len()))?;
+     }
+@@ -453,7 +460,14 @@ fn unlock_one(
+         }
+         output.checkpoint(format_args!("CMPUNLOCKER: NATIVE_READY {:?}\n", control))?;
+         if let Some(ref gates) = fuse_gates {
+-            fuse::execute(pci, &mut io.mmio, gates, options.devid_swap, output)
++            fuse::execute(
++                pci,
++                &mut io.mmio,
++                gates,
++                options.devid_swap,
++                options.features,
++                output,
++            )
+         } else {
+             output.write(format_args!("CMPUNLOCKER-FUSE: SKIPPED ZERO control\n"))
+         }
+diff --git a/windows/efi-rust/core/src/fuse.rs b/windows/efi-rust/core/src/fuse.rs
+index b388635..f3d4e1a 100644
+--- a/windows/efi-rust/core/src/fuse.rs
++++ b/windows/efi-rust/core/src/fuse.rs
+@@ -63,6 +63,31 @@ pub const FUSE_OPT_NVDEC_DISABLE: u32 = 0x0002_1378;
+ pub const FUSE_OPT_NVENC_DISABLE: u32 = 0x0002_1414;
+ pub const FUSE_OPT_VIDEO_21274: u32 = 0x0002_1274;
+ 
++/// Per-stage switches read by the app from `\EFI\30HX\FEATURES.CFG`.
++///
++/// `ALL` preserves the historical CMP 30HX display EFI behaviour when the
++/// policy file is absent.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct FeatureFlags {
++    pub tpc: bool,
++    pub media: bool,
++    pub display: bool,
++}
++
++impl FeatureFlags {
++    pub const ALL: Self = Self {
++        tpc: true,
++        media: true,
++        display: true,
++    };
++}
++
++impl Default for FeatureFlags {
++    fn default() -> Self {
++        Self::ALL
++    }
++}
++
+ pub const TU106_GPC_COUNT: usize = 3;
+ pub const TU106_TPC_PER_GPC: u32 = 6;
+ pub const TU106_TPC_MASK: u32 = (1 << TU106_TPC_PER_GPC) - 1;
+@@ -679,6 +704,18 @@ pub fn run(
+     snapshot: &GateSnapshot,
+     shadows: &mut [u32; FUSE_SHADOW_COUNT],
+     devid_swap: bool,
++) -> Report {
++    run_with_features(io, snapshot, shadows, devid_swap, FeatureFlags::ALL)
++}
++
++/// Same as [`run`], with explicit feature switches for the experimental
++/// CMP 30HX display EFI.
++pub fn run_with_features(
++    io: &mut impl Io,
++    snapshot: &GateSnapshot,
++    shadows: &mut [u32; FUSE_SHADOW_COUNT],
++    devid_swap: bool,
++    features: FeatureFlags,
+ ) -> Report {
+     let mut report = Report {
+         result: Ok(()),
+@@ -714,7 +751,14 @@ pub fn run(
+         display: DisplayProbeReport::default(),
+     };
+ 
+-    let work_result = execute_body(io, shadows, devid_swap, snapshot.profile, &mut report);
++    let work_result = execute_body(
++        io,
++        shadows,
++        devid_swap,
++        snapshot.profile,
++        features,
++        &mut report,
++    );
+ 
+     let (gates, gates_ok) = restore_gates(&mut PcieMmio(io), snapshot);
+     report.gates = gates;
+@@ -768,6 +812,7 @@ fn execute_body(
+     shadows: &mut [u32; FUSE_SHADOW_COUNT],
+     devid_swap: bool,
+     profile: Profile,
++    features: FeatureFlags,
+     report: &mut Report,
+ ) -> Result<(), Error> {
+     const TPC_REGS: [(u32, u32, u32, u32, u32); TU106_GPC_COUNT] = [
+@@ -849,6 +894,12 @@ fn execute_body(
+                 && (off == FUSE_OPT_DEVID_SW_OVR_DIS
+                     || off == FUSE_OPT_PCIE_DEVIDA
+                     || off == FUSE_OPT_PCIE_DEVIDB))
++            // When video unlock is disabled, leave the NVDEC/NVENC shadows at
++            // the re-sensed stock values instead of restoring pre-staging state.
++            || (!features.media
++                && (off == FUSE_OPT_NVDEC_DISABLE
++                    || off == FUSE_OPT_NVENC_DISABLE
++                    || off == FUSE_OPT_VIDEO_21274))
+             || (off >= FUSE_OPT_SM_SPEED_SELECT_START
+                 && off
+                     < FUSE_OPT_SM_SPEED_SELECT_START + (FUSE_OPT_SM_SPEED_SELECT_COUNT as u32) * 4)
+@@ -876,9 +927,11 @@ fn execute_body(
+     // Retail GTX 1660 SUPER reads OPT_NVDEC_DISABLE=0, OPT_NVENC_DISABLE=0
+     // (STATUS 0x6 / 0x2); this CMP 30HX stock is OPT 0x7 / 0x3 and status
+     // 0x7 / 0x3. Clear bit0 via a full-zero write of the OPT words.
+-    io.mmio_write(FUSE_OPT_NVDEC_DISABLE, 0);
+-    io.mmio_write(FUSE_OPT_NVENC_DISABLE, 0);
+-    io.mmio_write(FUSE_OPT_VIDEO_21274, 0);
++    if features.media {
++        io.mmio_write(FUSE_OPT_NVDEC_DISABLE, 0);
++        io.mmio_write(FUSE_OPT_NVENC_DISABLE, 0);
++        io.mmio_write(FUSE_OPT_VIDEO_21274, 0);
++    }
+ 
+     // Unlock only non-defective, non-CP-disabled TPCs across GPC0..2.
+     let mut tpc_unlocked = 0u32;
+@@ -890,7 +943,7 @@ fn execute_body(
+             continue;
+         }
+         let safe = dis & (def | cp);
+-        if safe != dis {
++        if features.tpc && safe != dis {
+             io.mmio_write(opt_dis, safe);
+             io.mmio_write(ctrl_off, 0);
+             tpc_unlocked += ((dis & !safe) & TU106_TPC_MASK).count_ones();
+@@ -975,24 +1028,26 @@ fn execute_body(
+     // PDISP, run TU116 DispPLL/SW_SYS_CAP/UPHY/HPD/AUX while the volatile fuse
+     // shadows are live. Never writes FUSE_WDATA or programs fuses.
+     let boot0 = io.mmio_read(0);
+-    if ((boot0 >> 20) & 0x1ff) == 0x168 {
++    if features.display && ((boot0 >> 20) & 0x1ff) == 0x168 {
+         let _ = display::run_tu116(io, &mut report.display);
+     }
+ 
+     // Experimental volatile display-output probe. This is intentionally after
+     // fuse-shadow verification and before PCIe policy handoff; it never writes
+     // FUSE_WDATA or issues a permanent fuse-programming command.
+-    let matching_swap = profile.expected_swap() == Some((report.active_devid, active_sms));
+-    if profile == Profile::AsusDisplay || matching_swap {
+-        if (!devid_swap && !crate::pci::is_target_identity(xve_id))
+-            || io.config_read(Device::Gpu, 0) != xve_id
+-        {
+-            return Err(Error::ShadowVerify);
+-        }
+-        if io.mmio_read(FUSE_WDATA) != 0 {
+-            return Err(Error::WdataNonZero);
++    if features.display {
++        let matching_swap = profile.expected_swap() == Some((report.active_devid, active_sms));
++        if profile == Profile::AsusDisplay || matching_swap {
++            if (!devid_swap && !crate::pci::is_target_identity(xve_id))
++                || io.config_read(Device::Gpu, 0) != xve_id
++            {
++                return Err(Error::ShadowVerify);
++            }
++            if io.mmio_read(FUSE_WDATA) != 0 {
++                return Err(Error::WdataNonZero);
++            }
++            display::run(io, &mut report.display)?;
+         }
+-        display::run(io, &mut report.display)?;
+     }
+ 
+     // EXPERIMENTAL plmclean: skip the Gen3 policy/TLS host stage (XVE_B_PLM /
