@@ -2,6 +2,9 @@
 
 面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`，VBIOS `90.16.58.00.21`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署。
 
+仓库：<https://github.com/ioifly/CMP30HX-AllInOne-Unlocker>  
+发布页：<https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/releases>
+
 > 社区实验项目，与 NVIDIA、ASUS、TechPowerUp 无关联。解锁方式是不刷写 SPI/VBIOS、不写 OTP 的易失式 fuse-shadow 解锁，但仍有硬件/驱动/保修及使用条款风险，请阅读文末免责声明。
 
 ![界面预览（示例数据，150% DPI）](docs/images/screenshot.png)
@@ -51,7 +54,7 @@
 
 ## 快速开始
 
-1. 从 GitHub Releases 下载 `CMP30HX-Unlocker-AllInOne.exe`。
+1. 从 [GitHub Releases](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/releases) 下载 `CMP30HX-Unlocker-AllInOne.exe`。
 2. 右键 → 以管理员身份运行。
 3. 保留/取消勾选 PCIe Gen3、8 GiB ReBAR；显示输出、24 SM、视频编解码在界面中固定勾选。
 4. 点击“一键解锁并安装”，完成后重启。
@@ -147,6 +150,8 @@ C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe --diag
 仓库自带构建所需资源。要求 Windows 10/11 x64、.NET Framework 4.x（`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`）和 Windows PowerShell。
 
 ```powershell
+git clone https://github.com/ioifly/CMP30HX-AllInOne-Unlocker.git
+cd CMP30HX-AllInOne-Unlocker
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
