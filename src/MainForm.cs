@@ -143,8 +143,18 @@ namespace Cmp30HxAllInOne
             featureGroup.Controls.Add(chkMedia);
             featureGroup.Controls.Add(chkDisplay);
 
+            Label lblSafety = new Label();
+            lblSafety.Text = "警告：开核可能损毁显卡；显示解锁前必须断电清洁接口，异物短路可能烧毁显卡。";
+            lblSafety.ForeColor = ColRed;
+            lblSafety.BackColor = ColPanel;
+            lblSafety.AutoSize = false;
+            lblSafety.Font = new Font("Microsoft YaHei UI", 8.5f);
+            lblSafety.Location = Pt(430, 86);
+            lblSafety.Size = Sz(402, 38);
+            featureGroup.Controls.Add(lblSafety);
+
             lblNote = new Label();
-            lblNote.Text = "五项均可取消。关闭“显示输出解锁”后 30HX 不点亮显示器，也不会写入显示 VBIOS/专用配置；请确保有核显或第二显卡。";
+            lblNote.Text = "五项均可取消；开核/显示解锁前会弹出安全检测与警告。关闭显示后 30HX 不点亮，需核显或第二显卡。";
             lblNote.ForeColor = ColDim;
             lblNote.AutoSize = false;
             lblNote.Location = Pt(22, 130);
@@ -200,9 +210,9 @@ namespace Cmp30HxAllInOne
             toolTip = new ToolTip();
             toolTip.SetToolTip(chkGen3, "由旧版解锁 EFI 提供 Gen3 能力；关闭则不写入 Gen3 marker，也不注册 Gen3Set 任务。");
             toolTip.SetToolTip(chkRebar, "由旧版解锁 EFI 放置 8 GiB BAR1；关闭则不写入 ReBAR marker。");
-            toolTip.SetToolTip(chkSm, "由旧版解锁 EFI 的 TPC marker 与显示 EFI 的 fuse 阶段共同控制；取消后不会清除 TPC 屏蔽，恢复原厂 SM 数。");
+            toolTip.SetToolTip(chkSm, "由旧版解锁 EFI 的 TPC marker 与显示 EFI 的 fuse 阶段共同控制；取消后不会清除 TPC 屏蔽，恢复原厂 SM 数。启用前会检测当前可用 SM 数与 EFI 屏蔽记录，并弹出显卡损毁风险警告。");
             toolTip.SetToolTip(chkMedia, "由旧版解锁 EFI 的 media marker 与显示 EFI 的 fuse 阶段共同控制；取消后不会清除 NVDEC/NVENC 屏蔽。");
-            toolTip.SetToolTip(chkDisplay, "通过显示 EFI 的 TU116 显示阶段并提供 VBIOS 覆盖；取消后不点亮 30HX 显示器、不启用显示阶段或写入显示 VBIOS/专用配置。请确保有核显或第二显卡。");
+            toolTip.SetToolTip(chkDisplay, "通过显示 EFI 的 TU116 显示阶段并提供 VBIOS 覆盖；取消后不点亮 30HX 显示器、不启用显示阶段或写入显示 VBIOS/专用配置。请确保有核显或第二显卡。启用前必须确认显示器与显卡的 DP/DVI 接口已清洁无异物；异物短路可能烧毁显卡。");
             toolTip.SetToolTip(btnUsbRescue, "制作 U 盘启动/救援盘：格式化所选可移动 U 盘，写入解锁 EFI 链与 Windows Boot Manager 副本；不会新增固件启动项。");
             toolTip.SetToolTip(btnConflict, "检测本机 40HX/P104 系列解锁软件的启动项、ESP、任务、服务、程序目录残留及其与本项目的冲突；可备份后清除或还原。");
 
@@ -224,6 +234,7 @@ namespace Cmp30HxAllInOne
             AppendLog("不再检查 VBIOS 版本；但驱动必须提供 NvAPI_GPU_GetVbiosImage。");
             AppendLog("支持制作 U 盘启动/救援盘；制作会格式化所选 U 盘，并从主板启动菜单选择该 U 盘启动。");
             AppendLog("支持 40HX/P104 解锁软件残留与冲突检测；清除前会自动备份，可还原上次清理。");
+            AppendLog("安全提示：部署前会检测开核核心屏蔽状态并弹出风险警告；显示解锁前必须确认接口清洁无异物。");
             LoadInstalledOptions();
         }
 
@@ -457,6 +468,55 @@ namespace Cmp30HxAllInOne
             UpdateButtons();
         }
 
+        private static string OneLine(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "";
+            return value.Replace("\r\n", " ; ").Replace("\n", " ; ").Replace("\r", " ; ");
+        }
+
+        private bool ConfirmSmUnlockSafety()
+        {
+            if (!chkSm.Checked) return true;
+            SmCheckResult check;
+            try
+            {
+                check = SmCheck.Detect(_lastStatus == null ? null : _lastStatus.EspRoot);
+            }
+            catch (Exception ex)
+            {
+                check = new SmCheckResult();
+                check.Error = ex.Message;
+                check.Summary = "当前无法读取 SM 数，检测出现错误：" + ex.Message + "\r\n" +
+                                "检测结论：检测失败，无法确认核心是否被屏蔽。开核仍会由 EFI 按实际屏蔽情况执行。";
+            }
+            AppendLog("开核前核心屏蔽检测: " + OneLine(check.Summary));
+            string body = SafetyWarnings.BuildSmConfirmation(check);
+            DialogResult result = MessageBox.Show(this, body, "开核前核心屏蔽检测 / 显卡损毁警告",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (result != DialogResult.Yes)
+            {
+                AppendLog("已取消：未通过开核前风险确认。");
+                return false;
+            }
+            AppendLog("已确认开核前风险警告。");
+            return true;
+        }
+
+        private bool ConfirmDisplayCleaningSafety()
+        {
+            if (!chkDisplay.Checked) return true;
+            string body = SafetyWarnings.BuildDisplayConfirmation();
+            DialogResult result = MessageBox.Show(this, body, "显示输出解锁前 / 接口清洁警告",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (result != DialogResult.Yes)
+            {
+                AppendLog("已取消：未通过显示接口清洁警告确认。");
+                return false;
+            }
+            AppendLog("已确认显示输出接口清洁警告。");
+            return true;
+        }
+
         private void OnInstall()
         {
             if (_busy || _statusBusy || !_installAllowed) return;
@@ -465,6 +525,9 @@ namespace Cmp30HxAllInOne
                 MessageBox.Show(this, "请至少选择一项解锁功能。", "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+
+            if (!ConfirmSmUnlockSafety()) return;
+            if (!ConfirmDisplayCleaningSafety()) return;
 
             StringBuilder msg = new StringBuilder();
             msg.AppendLine("将部署以下已选功能：");
@@ -527,6 +590,10 @@ namespace Cmp30HxAllInOne
                     string complete = "部署完成，重启后生效：\n\n" + DescribeOptions(opt) + "\n\n";
                     if (!opt.Display)
                         complete += "注意：显示输出解锁已关闭，30HX 不点亮显示器；请使用核显或第二显卡。\n\n";
+                    else
+                        complete += "重要：显示输出解锁将在重启后生效。重启前请先完全关机、断开电源，清洁并检查显示器与 30HX 显卡的 DP/DVI 接口及线缆，确认无导电异物后再开机。\n\n";
+                    if (opt.Sm)
+                        complete += "提醒：开核会增加功耗和发热；如出现花屏、黑屏或不稳定，请停止使用并取消开核。\n\n";
                     complete += "现在重启吗？";
                     if (MessageBox.Show(this, complete, "CMP 30HX", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                     {
@@ -642,6 +709,9 @@ namespace Cmp30HxAllInOne
             }
             if (target == null) return;
 
+            if (!ConfirmSmUnlockSafety()) return;
+            if (!ConfirmDisplayCleaningSafety()) return;
+
             InstallOptions opt = new InstallOptions();
             opt.Gen3 = chkGen3.Checked;
             opt.ReBar = chkRebar.Checked;
@@ -695,6 +765,7 @@ namespace Cmp30HxAllInOne
                         "• 启动链：旧版解锁 EFI → 显示解锁 EFI → 本机 Windows。\n" +
                         "• 未添加固件启动项，内部 ESP 的启动链未被修改。\n" +
                         "• BitLocker 系统从 U 盘启动时可能要求输入恢复密钥。\n\n" +
+                        "• 使用该 U 盘从 30HX 启动前，请先完全关机、断开电源，清洁并检查显示器与显卡的 DP/DVI 接口及线缆，确认无导电异物。\n\n" +
                         "可以安全弹出 U 盘。",
                         "U 盘救援盘制作完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }

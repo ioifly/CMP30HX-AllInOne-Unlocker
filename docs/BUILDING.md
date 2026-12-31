@@ -6,6 +6,7 @@
 - .NET Framework 4.x; the C# compiler at `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`.
 - Windows PowerShell for `build.ps1`.
 - At runtime, the U 盘救援盘 feature also uses Windows' built-in `Format-Volume` (Storage module) and `bcdboot.exe`. They are not bundled.
+- At runtime, the v1.4.1 pre-unlock SM check loads the NVIDIA driver's `C:\Windows\System32\nvcuda.dll` through P/Invoke to read the current SM count. No CUDA Toolkit, Python, or extra DLL is bundled or required; if the driver exposes no usable CUDA interface the check falls back to EFI logs and reports that it could not read the CUDA SM count.
 - No Visual Studio, .NET SDK, Python, Rust, Git, or network is needed to compile with the included assets. Rebuilding the display EFI itself additionally needs Rust 1.101.0 (`x86_64-pc-windows-gnu`), the `x86_64-unknown-uefi` target, Git, Python 3, the cmpunlocker source and firmware inputs; see the display-EFI README.
 
 ## Build
@@ -67,6 +68,17 @@ The `冲突检测` GUI button is compiled from `src/ConflictDialog.cs`, `src/Con
 - backups are written under `C:\ProgramData\CMP30HX-Unlocker\conflict-backup\` with a text manifest and copied files/registry exports/task XML/NVRAM snapshots.
 
 The full uninstall path is in `Installer.Uninstall`. It removes all tasks, ESP project files/directories, firmware entries, GPU profile values, the legacy `C:\ProgramData\cmp-display` directory and backups, then starts a detached PowerShell helper to self-delete the installation directory after process exit. Tests for these features used synthetic files, registry values, scheduled tasks, services, firmware entries and an ESP test directory; see [VERIFICATION.md](VERIFICATION.md).
+
+## Pre-unlock safety checks (v1.4.1)
+
+No asset, EFI or VBIOS change was made in v1.4.1. The new runtime code is ordinary C# 5-compatible source compiled by `build.ps1`:
+
+- `src/SmCheck.cs` — P/Invokes `nvcuda.dll` (`cuInit`, `cuDeviceGetCount`, `cuDeviceGet`, `cuDeviceGetAttribute`) from `System32`, parses the latest `\EFI\40HX\LOGS\L*.LOG` and `\loader.log`, and `SmCheck.BuildSummary` produces the user-facing conclusion. The check is read-only.
+- `src/SafetyWarnings.cs` — warning/confirmation text for GPU damage and DP/DVI port cleaning.
+- `src/MainForm.cs` — persistent red warning label and the two Yes/No confirmation methods (default **No**), invoked before GUI install and before USB staging/formatting; also logs confirmation/cancellation.
+- `src/Installer.cs` — logs the detection result and both warnings to `install.log`; silent CLI mode logs without prompting.
+
+The `nvcuda.dll` interface is the installed NVIDIA driver's system runtime, not a redistributed library. Building requires no additional references beyond the existing .NET Framework 4.x assemblies. The verification harnesses are not part of the repository or release.
 
 ## USB boot/rescue builder
 

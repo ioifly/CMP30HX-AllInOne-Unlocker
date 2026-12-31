@@ -1,12 +1,14 @@
 # CMP 30HX 全功能一键解锁 (CMP 30HX All-in-One Unlocker)
 
-面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署；v1.2.0 起可在 GUI 中制作 U 盘启动/救援盘；v1.3.0 起可检测 40HX/P104 解锁软件残留并清除/还原冲突，卸载会清除本项目的全部文件和系统改动；v1.4.0 起 24 SM、视频编解码和显示输出也改为可独立取消。
+面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署；v1.2.0 起可在 GUI 中制作 U 盘启动/救援盘；v1.3.0 起可检测 40HX/P104 解锁软件残留并清除/还原冲突，卸载会清除本项目的全部文件和系统改动；v1.4.0 起 24 SM、视频编解码和显示输出也改为可独立取消；v1.4.1 起在开核和显示输出解锁前加入核心屏蔽检测与硬件安全警告。
 
 v1.2.0 的 **U 盘启动/救援盘** 会把当前解锁 EFI 链、按当前 VBIOS 重建的显示解锁 EFI，以及由 Windows `bcdboot /s` 生成的 Windows Boot Manager/BCD 写入 U 盘。制作过程不新增或删除固件启动项，也不改写内部 ESP 的启动链。
 
 v1.3.0 的 **冲突检测** 会扫描 UEFI 启动项、ESP 文件、计划任务、服务、启动注册表值、ProgramData、程序目录和运行中的进程，检测 40HX（cmpunlocker Windows 工具）和 P104 系列（P104Unlock、P104Gen2x4、P2UNLOCK 等）解锁软件残留；清除前自动备份，可还原上次清理。**卸载 / 清理** 会删除安装目录、全部任务、所有 CMP30HX 固件启动项、ESP 项目文件、显示/RM 注册表 profile、旧版显示安装器目录、日志和备份，并自删除安装目录。
 
 v1.4.0 的 **功能开关** 让 24 SM（TPC 动态）、NVDEC/NVENC 和 DP/DVI 显示输出可以像 Gen3/ReBAR 一样分别取消。三个位写入 `\EFI\30HX\FEATURES.CFG`，同时与旧 EFI 的 TPC/media marker 同步；显示输出关闭时显示 EFI 跳过显示阶段，安装器不写入 VBIOS 覆盖和显示专用 RM 配置，但保留 CPU-RM/GSP-off 与 Gen3 设置。关闭显示输出后 30HX 不点亮显示器，必须使用核显或第二显卡。
+
+v1.4.1 的 **解锁前安全保护** 在启用开核时先检测当前可用 SM 数和最近 EFI 日志中的 TPC 屏蔽记录，再弹出开核显卡损毁风险确认；启用显示输出时，必须在写入部署或制作 U 盘前确认已关机清洁显示器和 30HX 的 DP/DVI 接口及线缆，排除会导致短路的灰尘、金属碎屑、弯针等导电异物。两处确认的默认按钮都是“否”，检测结果和用户确认会写入日志。
 
 **v1.1.0 起不再检查、也不使用固定的 VBIOS 版本/覆盖文件**：安装时通过 `NvAPI_GPU_GetVbiosImage` 从当前显卡提取正在运行的 VBIOS 镜像，用该镜像重建显示 VBIOS 覆盖，并从同一镜像提取 FWSEC 写入显示 EFI。原厂运行镜像链可能比完整 Option ROM 少末尾 0xFF 填充（本机实测 326,656 B）；v1.1.1 会自动补齐到 327,168 B。整个过程不刷写 SPI/VBIOS、不写 OTP。
 
@@ -15,7 +17,7 @@ v1.4.0 的 **功能开关** 让 24 SM（TPC 动态）、NVDEC/NVENC 和 DP/DVI �
 
 > 社区实验项目，与 NVIDIA、ASUS、TechPowerUp 无关联。解锁方式是不刷写 SPI/VBIOS、不写 OTP 的易失式 fuse-shadow 解锁，但仍有硬件/驱动/保修及使用条款风险，请阅读文末免责声明。
 
-![界面预览（v1.4.0 全开状态；重启后 EFI 日志显示 sms=24、display=ready）](docs/images/screenshot.png)
+![界面预览（v1.4.1 全开状态；重启后显示 24 SM、ReBAR 8 GiB、PCIe Gen3 x16 和双屏 4K160）](docs/images/screenshot.png)
 
 ![三个功能可独立取消的勾选示例（上方运行状态仍为当前已部署的全开状态，勾选变化在重新部署后生效）](docs/images/options.png)
 
@@ -23,9 +25,16 @@ v1.4.0 的 **功能开关** 让 24 SM（TPC 动态）、NVDEC/NVENC 和 DP/DVI �
 
 ## 当前版本
 
-- 版本：**v1.4.0**
+- 版本：**v1.4.1**
 - 单文件：`CMP30HX-Unlocker-AllInOne.exe`
 - 图形界面：中文 WinForms（Windows 自带 .NET Framework 4.x / PowerShell）
+- v1.4.1 变更：
+  - 新增**开核前核心屏蔽检测**：通过系统自带 CUDA 驱动接口只读查询当前可用 SM 数，并读取最近显示 EFI 日志中的 `sms=`/`tpc=`、`loader.log` 中的 `TPC-UNLOCK` 屏蔽掩码；安装日志会记录检测结果；
+  - 启用 24 SM 开核时弹出**显卡损毁风险警告**（供电/散热/电流应力、稳定性、花屏、驱动异常与保修风险），确认框默认按钮为“否”；
+  - 启用 DP/DVI 显示输出时弹出**接口清洁警告**：必须关机断电清洁显示器与 30HX 的 DP/DVI 接口及线缆两端；灰尘、金属碎屑、弯针等导电异物可能造成引脚短路并烧毁显卡或显示器；
+  - 主界面新增常驻红色安全警告；GUI 的“一键解锁并安装”和“U 盘救援”在真正写入前都会先执行这两项确认，取消则不会安装或格式化 U 盘；
+  - `--install-silent` 仍会把检测结果与两条风险说明写入 `install.log`，但不会显示交互确认框；
+  - 本版只改主程序 C# 源码与界面，未改动 EFI、固件载荷、VBIOS 覆盖逻辑或启动任务；安装副本与引导链保持全开。
 - v1.4.0 变更：
   - 24 SM 开核（TPC 动态）、NVDEC/NVENC、DP/DVI 显示输出改为可独立取消（默认仍全部开启）；
   - 显示 EFI 增加运行时功能开关（`\EFI\30HX\FEATURES.CFG`）；旧 EFI 的 TPC/media marker 与开关同步；
@@ -58,7 +67,7 @@ v1.4.0 的 **功能开关** 让 24 SM（TPC 动态）、NVDEC/NVENC 和 DP/DVI �
   - 不再要求用户提供 VBIOS 文件（但驱动必须提供 `NvAPI_GPU_GetVbiosImage`）；
   - 仍不检查驱动版本。
 - v1.0.1 变更：解除驱动版本限制。
-- 已在本机完成 v1.0.0/v1.0.1 引导链的实际重启验证；v1.1.1 在本机真实原厂 VBIOS 路径上完成自检、安装，并于 2026-12-30 23:19 重启后验证显示/Gen3/BAR1；v1.2.0 的 U 盘启动链在临时 VHD 上验证了格式化、`bcdboot` 与文件/BCD 完整性，尚未进行实体 U 盘启动测试；v1.3.0 在 2026-12-31 完成冲突检测/清理/还原的合成回归测试，以及两次完整卸载→重装回归。v1.4.0 在 2026-12-31 完成关闭 24 SM/视频、关闭显示和最终全开状态的实机重启验证；随后安装副本更新为最终 v1.4.0 UI 构建（相对最终引导验证仅界面提示文字变化），最终 EFI/配置保持全开。
+- 已在本机完成 v1.0.0/v1.0.1 引导链的实际重启验证；v1.1.1 在本机真实原厂 VBIOS 路径上完成自检、安装，并于 2026-12-30 23:19 重启后验证显示/Gen3/BAR1；v1.2.0 的 U 盘启动链在临时 VHD 上验证了格式化、`bcdboot` 与文件/BCD 完整性，尚未进行实体 U 盘启动测试；v1.3.0 在 2026-12-31 完成冲突检测/清理/还原的合成回归测试，以及两次完整卸载→重装回归。v1.4.0 在 2026-12-31 完成关闭 24 SM/视频、关闭显示和最终全开状态的实机重启验证；随后安装副本更新为最终 v1.4.0 UI 构建（相对最终引导验证仅界面提示文字变化），最终 EFI/配置保持全开。v1.4.1 在 2026-12-31 于本机完成真实开核状态下的检测、警告框/主界面截图、六种检测结论文案分支测试，以及安装后冷启动复核（24 SM、BAR1 8 GiB、Gen3 x16、双屏 4K160）。
 
 ## 功能
 
@@ -66,9 +75,9 @@ v1.4.0 的 **功能开关** 让 24 SM（TPC 动态）、NVDEC/NVENC 和 DP/DVI �
 |---|---|---|
 | PCIe Gen3 x16 | 开（可取消） | 旧版解锁 EFI + Windows 启动任务 `CMP30HX-Gen3Speed` |
 | 8 GiB ReBAR | 开（可取消） | 旧版解锁 EFI 放置 8 GiB BAR1 |
-| 24 SM 开核（TPC 动态） | 可取消（默认开） | 旧 EFI 的 TPC marker + 显示 EFI fuse 阶段；显示 EFI 读取 `\EFI\30HX\FEATURES.CFG` 的 `TPC` 开关。关闭后恢复原厂 SM 数（本机 22 SM） |
+| 24 SM 开核（TPC 动态） | 可取消（默认开） | 旧 EFI 的 TPC marker + 显示 EFI fuse 阶段；显示 EFI 读取 `\EFI\30HX\FEATURES.CFG` 的 `TPC` 开关。关闭后恢复原厂 SM 数（本机 22 SM）；v1.4.1 起启用前会检测当前 SM 数/EFI 屏蔽掩码并弹出显卡损毁风险确认 |
 | NVDEC / NVENC | 可取消（默认开） | 旧 EFI 的 media marker + 显示 EFI 视频 fuse 阶段；显示 EFI 读取 `MEDIA` 开关。关闭后 NVDEC/NVENC fuse 保持原厂屏蔽值 |
-| DP / DVI 显示输出 | 可取消（默认开） | 显示 EFI 显示阶段 + 运行时 VBIOS 覆盖 + 显示专用 RM profile；关闭后跳过显示阶段、移除显示 VBIOS/专用 profile，但保留 CPU-RM/GSP-off 与 Gen3 设置；需核显或第二显卡 |
+| DP / DVI 显示输出 | 可取消（默认开） | 显示 EFI 显示阶段 + 运行时 VBIOS 覆盖 + 显示专用 RM profile；关闭后跳过显示阶段、移除显示 VBIOS/专用 profile，但保留 CPU-RM/GSP-off 与 Gen3 设置；需核显或第二显卡；v1.4.1 起启用前必须确认已关机清洁接口、无异物短路风险 |
 | U 盘启动/救援盘 | 可选（GUI 按钮） | 格式化可移动 U 盘为 FAT32，按主界面当前勾选写入解锁链、显示 EFI、功能开关和 Windows Boot Manager 副本；不新增固件启动项 |
 | 40HX / P104 解锁软件冲突检测 | 可选（GUI 按钮） | 检测并分组显示 UEFI 启动项、ESP 文件、计划任务、服务、启动注册表值、ProgramData、程序目录和进程；报告与本项目的冲突等级 |
 | 冲突清除 / 还原 | 可选（GUI 按钮） | 整组件备份后清除；可还原上次清理。备份位于安装目录 `conflict-backup\`，卸载时一并删除 |
@@ -76,7 +85,56 @@ v1.4.0 的 **功能开关** 让 24 SM（TPC 动态）、NVDEC/NVENC 和 DP/DVI �
 
 软件显示当前 GPU、驱动、VBIOS、显示状态、BAR1、PCIe 链路和 EFI 日志摘要；部署/卸载/状态核对都可在 GUI 内完成。
 
+## 解锁前安全检测与警告（v1.4.1）
+
+打开 24 SM 或 DP/DVI 显示输出时，v1.4.1 会在真正写入系统之前增加两道保护。两者都是**咨询性安全提示**，不能替代硬件检查，也不代表检测到了实际故障。
+
+### 开核前核心屏蔽检测
+
+点击“一键解锁并安装”或制作 U 盘时，如果勾选了 24 SM，程序会先做一次只读检测：
+
+1. 通过 Windows 系统目录自带的 NVIDIA CUDA 驱动接口（`System32\nvcuda.dll`，不需要安装 CUDA Toolkit）查询当前可用 SM 数；本机目标为 24 SM，若只读到 22 SM 说明至少有 2 个 SM 处于屏蔽/不可用状态。
+2. 读取 ESP 上最近的显示 EFI 日志（`\EFI\40HX\LOGS\L*.LOG`）中的 `sms=` 和 `FUSE_FEATURES ... tpc=` 记录，以及 `\loader.log` 中的 `TPC-UNLOCK` 屏蔽掩码（例如本机为 `GPC0 detected disabled TPC mask=0x1`，即 1 个 TPC、2 个 SM）。
+3. 汇总为对话框中的“当前可用 SM 数 / 检测结论 / 最近 EFI 屏蔽记录”，并写入 `install.log`。
+
+检测的几种结论：
+
+- 读到 22 SM（或不足 24 SM）：报告检测到被屏蔽/不可用的 SM 数量；开核仍由 EFI 按实际屏蔽情况执行。
+- 读到 24 SM 且日志有屏蔽记录：说明该卡有屏蔽核心，当前处于已开核状态。
+- 读到 24 SM 但日志不可读或没有开核记录：明确提示无法确认原来是否还有可解锁核心，而不是断言“没有被屏蔽核心”。
+- CUDA 查询失败：回退到 EFI 日志中的 `sms=`；两者都失败时报告检测失败，不会阻止用户自行决定是否继续。
+
+![开核前核心屏蔽检测与显卡损毁风险警告（本机实测：CUDA 24 SM，EFI 日志检测到 2 个屏蔽 SM，默认按钮“否”）](docs/images/sm-warning.png)
+
+确认框会同时给出**显卡损毁风险警告**：开核会改变 GPU 的 TPC 配置并让原本屏蔽的核心参与工作，可能带来更高的供电/电流与散热压力、稳定性问题、花屏/驱动异常，以及保修和硬件损坏风险；若显卡供电、散热或供电接口本身存在问题，不应继续。未勾选开核时不会弹出该确认。
+
+### 显示输出解锁前接口清洁警告
+
+勾选 DP/DVI 显示输出时，程序会在部署前弹出独立的接口清洁确认：
+
+- 必须**先完全关机并断开电源**，再清洁显示器与 30HX 显卡的 DP/DVI 接口，以及线缆两端的插头；
+- 接口内的灰尘、金属碎屑、弯针、氧化碎屑等导电异物可能造成引脚短路，**进而烧毁显卡或显示器**；
+- 只能使用干燥压缩空气或无绒布清洁，不要用金属工具伸入接口；若接口弯针、破损或异物无法清除，请勿启用显示输出解锁。
+
+![显示输出解锁前接口清洁警告（默认按钮“否”）](docs/images/display-warning.png)
+
+显示输出解锁在下次启动时生效；安装完成提示会提醒用户先完全关机、拔掉电源并清洁检查接口后再开机。制作 U 盘救援盘时同样会弹出这两个确认（若勾选了对应功能），完成提示也会提醒在从该盘启动前关机清洁。主界面功能选项旁常驻红色安全警告：
+
+> 警告：开核可能损毁显卡；显示解锁前必须断电清洁接口，异物短路可能烧毁显卡。
+
+两个确认框都使用“是/否”，**默认焦点在“否(N)”**；选择“否”或关闭对话框会停止本次安装/U 盘制作，不写入任何文件。确认或取消都会在界面日志中记录。命令行 `--install-silent` 没有交互界面：它仍会执行检测并把检测结果、损害警告和清洁警告写入 `install.log`，但**不会等待人工确认**，使用者需自行确保已阅读并接受风险。
+
 ## 本机验证摘要
+
+**2026-12-31 v1.4.1 安全检测与警告验证（最终安装并冷启动复核）**：
+
+- 最终构建与安装副本：29,253,632 B，`FileVersion 1.4.1.0`，SHA-256 `F24A7A7C399EE0AA48141BC9D3B8CCAD12E3E7920E95E2ADD0206767D61D22A0`；`config.ini` 为 `version=1.4.1` 且五项全开。本版未改动 EFI/VBIOS 资源：显示 EFI 仍为 549,376 B、SHA-256 `9C40756DC0F438AD2BD52553C3A5A80C0B272546D48C758BFC63EDACC20923E3`。
+- **真实检测**：管理员权限下调用 `SmCheck.Detect` 得到 CUDA SM=24、EFI SM=24、`tpcUnlockActive=true`，屏蔽掩码 `GPC0 mask=0x1（1 个 TPC，2 个 SM）`；非管理员无法读取 ESP 日志时仍读到 CUDA 24 SM，但检测结论改为“无法确认是否已启用 TPC 开核”，不会误报“没有屏蔽核心”。
+- **结论文案分支**：对 22 SM、24 SM+有屏蔽记录、24 SM+日志不可读、24 SM+未启用开核、CUDA 失败回退 EFI、两者都失败六种情况分别测试通过。
+- **界面**：用同一源码编译的测试程序启动真实主窗口并弹出两个确认框，截取了主界面（1360 宽、全开状态显示 24 SM/ReBAR 8 GiB/Gen3 x16/双屏 4K160）、开核检测警告、显示接口警告和可取消选项界面；两个确认框默认焦点均为“否(N)”；界面日志记录了检测结果、“已确认开核前风险警告”和“已确认显示输出接口清洁警告”。测试未点击继续安装。
+- **安装日志**：最终 `--install-silent` 安装的 `install.log` 记录了开核检测结果、开核风险警告、显示接口清洁警告和全开部署完成。
+- **最终冷启动**：v1.4.1 安装后完全关机再开机，CUDA **24 SM**、BAR1 **8192 MiB**、30HX 显示 **3840×2160@160Hz**（与核显双屏）、Gen3 **x16**；计划任务只有 `CMP30HX-ChainBootNext` 与 `CMP30HX-Gen3Speed`（均为 Ready/SYSTEM），没有 `TEMP-*` 临时任务；ESP 的 `FEATURES.CFG` 为 `TPC=1 MEDIA=1 DISPLAY=1`，四个旧 marker 均为 1；最新显示日志 `L0000019.LOG` 为 `tpc=true media=true display=true`、`sms=24`、`FUSE_DISPLAY_V2 READY`，`loader.log` 为 `TPC-UNLOCK POST` 与 `CMP30HX-GEN3: SUCCESS`。
+- 未做实际硬件损坏试验；检测为只读软件查询（CUDA 当前 SM 数 + EFI 日志），不是对物理熔丝的直接测量；警告为咨询性安全提示。`--install-silent` 不显示交互确认。
 
 **2026-12-31 v1.4.0 可取消功能与实机重启验证**：
 
@@ -167,7 +225,7 @@ v1.4.0 的 **功能开关** 让 24 SM（TPC 动态）、NVDEC/NVENC 和 DP/DVI �
 1. 从 [GitHub Releases](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/releases) 下载 `CMP30HX-Unlocker-AllInOne.exe`。
 2. 右键 → 以管理员身份运行。
 3. 按需保留/取消勾选 PCIe Gen3、8 GiB ReBAR、24 SM、视频编解码和显示输出（五项默认全开）。关闭显示输出将无法在 30HX 上显示画面，需使用核显或第二显卡。
-4. 点击“一键解锁并安装”。安装器首先提取/重建 VBIOS 相关文件，再写入系统；完成后重启。
+4. 点击“一键解锁并安装”。勾选了开核或显示输出时会先弹出对应的检测/安全警告确认框（默认“否”）；确认后安装器首先提取/重建 VBIOS 相关文件，再写入系统；完成后重启。
 5. 重启后可再次打开软件核对状态，或点击“打开 GPU-Z”人工检查 24 SM / 视频功能。
 
 ## U 盘启动/救援盘（v1.2.0；v1.4.0 起功能可选）
@@ -355,7 +413,7 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 
 ## 卸载 / 备份
 
-软件内“卸载 / 清理”按钮在当前版本（v1.4.0）中会**清除本项目的安装目录和全部系统改动**，包括：
+软件内“卸载 / 清理”按钮在当前版本（v1.4.1）中会**清除本项目的安装目录和全部系统改动**，包括：
 
 - `C:\ProgramData\CMP30HX-Unlocker\` 整个安装目录：主程序、`Gen3Set.exe`、`GPU-Z.exe`、`config.ini`、日志、工具、许可证、每次安装的备份，以及 `conflict-backup\`；
 - 本项目计划任务 `CMP30HX-ChainBootNext`、`CMP30HX-Gen3Speed`，以及旧版集成组件任务 `CMP30HX-DisplayBootNext`、`CMP30HX-PCIe-Speed`（按“清除”处理，不恢复）；
@@ -403,6 +461,9 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 - 冲突组件清除为整组件操作，不提供逐文件选择；清除程序目录/状态目录会先备份但会删除原目录，运行中的程序需要先关闭。还原服务只恢复注册表登记，不会自动启动服务；还原可能覆盖清理后新建的同名项，仅当前机器有效。
 - 卸载不会自动删除桌面、下载/构建目录或外置 U 盘的副本；也不会恢复本项目安装前被覆盖的第三方旧配置（例如旧版显示安装器自己的状态）。旧版 `CMP30HX` 任务按清除处理。需要保留 40HX/P104/旧版显示工具自身数据时，请在卸载前备份。
 - 卸载自删除依赖一个离线的 PowerShell 辅助进程在程序退出后删除安装目录；如果辅助进程无法启动，程序会报错并避免继续自删除；如果进程已启动但随后因安全软件/组策略无法完成删除，安装目录可能残留。
+- v1.4.1 的开核前检测是只读软件检查：优先读取 CUDA 报告的当前 SM 数，并辅以最近 EFI 日志中的 `sms=`/`tpc=`/`TPC-UNLOCK` 记录；它**不是**对芯片物理熔丝的直接测量，也无法在所有情况下证明“该卡从未有屏蔽核心”。日志不可读、从未运行过本工具或已被其他工具开核时，检测结论会明确标注不确定性。
+- 开核损毁警告和接口清洁警告是**咨询性安全提示**，不能替代供电/散热检查、断电清洁和硬件自检；本版没有进行真实的硬件损坏试验。命令行 `--install-silent` 只把检测和警告写入日志，不弹出交互确认，使用者必须自行确认风险。
+- 本机测试期间，4K160 显示输出在部分**热重启**后曾出现短暂画面异常，冷启动和最终全开状态正常；该问题未纳入 v1.4.1 的修复范围。若遇到显示异常，请先完全关机断电并检查接口后再开机，必要时使用核显或第二显卡。
 
 ## 从源码构建
 
@@ -421,7 +482,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 ## 仓库结构
 
 ```text
-src/                         C# WinForms 源码（含 NvApi.cs / VbiosTools.cs / UsbRescue.cs / UsbRescueDialog.cs / ConflictScanner.cs / ConflictCleaner.cs / ConflictDialog.cs）
+src/                         C# WinForms 源码（含 NvApi.cs / SmCheck.cs / SafetyWarnings.cs / VbiosTools.cs / UsbRescue.cs / UsbRescueDialog.cs / ConflictScanner.cs / ConflictCleaner.cs / ConflictDialog.cs）
 assets/old/                  旧版 CMP30HX Unlocker 的 EFI/固件载荷
 assets/display/              带运行时功能开关的显示 EFI（内嵌基准 FWSEC，运行时按当前 VBIOS 替换）
 assets/tools/                Gen3Set.exe、GPU-Z.exe
@@ -485,8 +546,11 @@ An experimental, single-file Windows GUI that integrates volatile (no SPI flash,
 
 v1.4.0 makes **24 SM (dynamic TPC), NVDEC/NVENC and DP/DVI display output independently optional** in the GUI alongside Gen3/ReBAR. The rebuilt display EFI reads `\EFI\30HX\FEATURES.CFG` (`TPC`, `MEDIA`, `DISPLAY`) at every boot; a missing file keeps the old all-enabled behavior. Display-off skips the TU116 display stage and omits the display VBIOS override/display-only RM entries while retaining CPU-RM/GSP-off and Gen3 settings, so a secondary/iGPU display is required. Real-hardware reboots verified display-on with 24 SM/video off (22 SMs), display-off with 24 SM/video on (24 SMs), and the final all-on configuration. No physical USB boot or actual media-playback load test was performed.
 
+v1.4.1 adds **pre-unlock safety checks and hardware warnings** without changing any EFI, VBIOS or firmware asset. When 24 SM is selected, the GUI first performs a read-only masked-core check through the installed CUDA driver (`System32\nvcuda.dll`, no CUDA Toolkit required) for the current SM count, plus the latest EFI logs (`sms=`, `FUSE_FEATURES ... tpc=`, and the `TPC-UNLOCK` disabled-TPC mask in `loader.log`). It reports 22 SMs as masked/unavailable cores, reports 24 SMs with a recorded mask as already unlocked, and explicitly states uncertainty when the logs are unreadable or no mask is recorded; it is not a direct physical fuse measurement. A warning dialog about potential GPU damage (power/thermal/current stress, instability, artifacts, driver issues and warranty) then requires confirmation. When DP/DVI display output is selected, a separate dialog requires confirming that the PC has been fully powered off and the monitor/30HX DP/DVI ports and both cable plugs cleaned of dust, metal debris or bent pins, because conductive debris can short pins and burn the GPU or monitor. Both dialogs default to **No** and cancel the install/USB build; the same checks run before the GUI install and USB rescue creation, and their results are written to the installer log. `--install-silent` logs the check and warnings but shows no interactive prompt. Real-hardware tests on 2026-12-31 verified the detection at 24 SMs with `GPC0 mask=0x1` (2 SMs), all six detection-message branches, the warning dialogs' default-No focus and screenshots, and a final cold boot with 24 SMs, 8 GiB BAR1, Gen3 x16 and dual-display 4K160. No physical hardware-damage test was performed. Separately, a transient post-warm-reboot 4K160 display anomaly observed on the test machine remains unresolved and is outside this release's scope.
+
 ## Changelog
 
+- **v1.4.1** — added pre-unlock masked-core detection (CUDA current SM count + EFI/loader log TPC masks), a GPU damage-risk warning, and a mandatory DP/DVI connector cleaning warning about conductive debris shorting pins and burning the GPU/monitor. Both confirmations default to No, run before GUI install and USB rescue writes, and are logged; silent installs log but do not prompt. No EFI/VBIOS/firmware assets or boot tasks changed. Verified on the real 30HX: 24 SM / `GPC0 mask=0x1`, six detection text branches, UI captures, final cold boot with all features on (24 SM, 8 GiB BAR1, Gen3 x16, 4K160) and no temporary tasks. No hardware-damage experiment was performed; detection is advisory software inspection, not a physical fuse read. The observed warm-reboot 4K160 display anomaly remains outside this release's scope.
 - **v1.4.0** — made 24 SM (TPC), NVDEC/NVENC and DP/DVI display output independently optional. Rebuilt the display EFI with runtime feature switches read from `\EFI\30HX\FEATURES.CFG`, synchronized with the legacy TPC/media markers; display-off skips the display stage and omits the display VBIOS/display-only RM profile while retaining CPU-RM/GSP-off and Gen3 settings. UI checkboxes now load the deployed selection; USB rescue stages include the feature file. Verified on the real 30HX with reboot tests for SM/video-off, display-off and all-on modes; final EFI/configuration is all-on. No physical USB boot or media-playback test.
 - **v1.3.0** — added 40HX/P104 unlock-software residue/conflict detection and component-level backup/clear/restore; rewrote uninstall to remove all project files, tasks, CMP30HX firmware entries, ESP files/logs, GPU profile/`vbios`, and the legacy `cmp-display` directory, then self-delete the installation directory. Validated with synthetic detection fixtures, cleanup/restore tests for files/directories/registry values/tasks/services/UEFI entries/ESP/40HX boot fallback, and full uninstall/reinstall cycles, then reinstalled v1.3.0. No physical 40HX/P104 hardware was available; final install was not reboot-verified.
 - **v1.2.0** — added the USB boot/rescue builder: formats a selected removable USB drive, builds the current VBIOS display EFI and legacy EFI chain, writes Windows Boot Manager/BCD with `bcdboot /s`, and includes a tool copy for repairs. No firmware boot entries are added; tested on a temporary VHD, not yet on physical USB hardware. Post-install reboot of v1.1.1 was verified.

@@ -7,6 +7,69 @@ Test environment:
 - Intel iGPU as secondary display.
     - Driver used during the tests: 32.0.16.2172 (621.72 RainCandy/CMP modified). The app does not check driver version, but runtime VBIOS extraction requires the driver to expose `NvAPI_GPU_GetVbiosImage`.
 
+## v1.4.1 pre-unlock masked-core detection and safety warnings (2026-12-31)
+
+Release/installed executable: 29,253,632 B, `FileVersion 1.4.1.0`, SHA-256:
+
+```text
+F24A7A7C399EE0AA48141BC9D3B8CCAD12E3E7920E95E2ADD0206767D61D22A0
+```
+
+The installed copy at `C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe` had the same hash. `config.ini` recorded `version=1.4.1` with `display=1 gen3=1 rebar=1 sm=1 media=1`. This release changed only C# sources (`SmCheck.cs`, `SafetyWarnings.cs`, `MainForm.cs`, `Installer.cs`, `AppPaths.cs`, `Program.cs`), the app manifest and documents. **No EFI, firmware payload, VBIOS override logic, startup task or USB staging layout changed.** The display EFI asset remained 549,376 B, SHA-256 `9C40756DC0F438AD2BD52553C3A5A80C0B272546D48C758BFC63EDACC20923E3`.
+
+### Detection (`src/SmCheck.cs`)
+
+`SmCheck.Detect` is read-only. It loads `System32\nvcuda.dll` and calls `cuInit`, `cuDeviceGet`/`cuDeviceGetCount` and `cuDeviceGetAttribute(..., 16, ...)` for `CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT`; it parses the newest `\EFI\40HX\LOGS\L*.LOG` for `sms=` and `FUSE_FEATURES ... tpc=`; and it parses `\loader.log` for `TPC-UNLOCK` lines, the `GPCn detected disabled TPC mask=0x...` record and `TPC-UNLOCK: POST`. It never opens or writes the GPU for configuration.
+
+- **Elevated probe on the final all-on system** (`SmCheckProbe.exe` compiled from `src\SmCheck.cs`): `success=True`, `cudaSm=24`, `efiSm=24`, `tpcUnlockActive=True`, `tpcStateKnown=True`, `disabledTpc=1`, `disabledSmFromLog=2`, mask `GPC0 mask=0x1（1 个 TPC，2 个 SM）`. The summary reported CUDA 24/24, that the latest EFI log shows 2 masked SMs, and that the card therefore has masked cores currently in the unlocked state.
+- **Non-elevated probe**: CUDA still reported 24 SMs, but `Q:\loader.log` and the display logs were denied; the summary explicitly said the EFI logs could not be read and that it could not confirm whether TPC unlock was active on this boot (it did not claim there were no masked cores).
+- **Message-branch probe** (`SmCheckTextProbe.cs`, compiled against `SmCheck.cs`, invoking the private `BuildSummary`): all six branches were exercised — (1) 22 SMs → 2 masked/unavailable SMs; (2) 24 SMs with a log mask → masked cores exist and are currently unlocked, with the mask text; (3) 24 SMs with logs unavailable → ambiguity warning; (4) 24 SMs with TPC disabled and no mask → likely no gain unless unlocked by another tool; (5) CUDA failure with EFI `sms=22` → fallback reports 22 SMs; (6) CUDA and EFI both unavailable → explicit detection failure. The exact output is in the build evidence `SmCheckTextProbe.txt`.
+
+### Warnings and dialogs (`src/SafetyWarnings.cs`, `src/MainForm.cs`, `src/Installer.cs`)
+
+- `MainForm` displays a persistent red warning next to the feature checkboxes: `警告：开核可能损毁显卡；显示解锁前必须断电清洁接口，异物短路可能烧毁显卡。`
+- `ConfirmSmUnlockSafety` runs only when 24 SM is checked; it shows the detection summary and the GPU-damage warning and uses `MessageBoxButtons.YesNo`, `MessageBoxIcon.Warning`, `MessageBoxDefaultButton.Button2` (default **No**).
+- `ConfirmDisplayCleaningSafety` runs only when the DP/DVI display unlock is checked; it warns that dust, metal debris, bent pins or other conductive debris in the monitor/30HX DP/DVI ports or cable plugs can short pins and burn the GPU or monitor, requires power-off cleaning with dry compressed air/lint-free cloth (no metal tools), and notes that the display unlock takes effect on the next boot.
+- Both confirmations run in `OnInstall` before the final deployment summary/install and in `OnUsbRescue` after drive selection but before staging/formatting. Declining returns immediately without writing. Confirmations/cancellations are logged in the UI log; the detection result and both warning texts are logged by `Installer.Install` to `install.log`.
+- Silent CLI installs (`--install-silent`) do not display interactive dialogs; `Installer` still logs the detection result and both warnings and adds a note that the GUI would require confirmation.
+- Completion messages remind the user to fully shut down, unplug power and clean the connectors before the next boot (and the USB completion message reminds before using the rescue disk). If SM unlock is enabled, the completion message also reminds the user to stop/cancel if instability appears.
+
+### UI verification
+
+`SafetyUiHarness.exe` was compiled from the actual `src\*.cs` (except `Program.cs`) plus a test entry point and launched elevated; it instantiated the real `MainForm`, invoked the two private confirmation methods with the final all-on installed state, captured the windows and closed the dialogs via their “No” buttons. Evidence under `.tools\feature-test\safety-ui\` (build evidence, not shipped):
+
+- `result.txt`: `ConfirmSmUnlockSafety returned True`; `ConfirmDisplayCleaningSafety returned True`; screenshots captured for `开核前核心屏蔽检测 / 显卡损毁警告` and `显示输出解锁前 / 接口清洁警告`.
+- `sm-warning.png` and `display-warning.png`: the dialogs showed the expected detection (CUDA 24 SM, mask `GPC0 mask=0x1`) and cleaning text, with the default focus on **否(N)**.
+- `main.png`: final all-on UI showing 24 SM, `ReBAR: 8 GiB`, `PCIe: Gen3 x16`, EFI `sms=24`, dual display 4K160, and the red safety warning; copied to `docs/images/screenshot.png`.
+- `form-log.txt`: startup log `CMP 30HX 全功能一键解锁 v1.4.1`, detection line, `已确认开核前风险警告。` and `已确认显示输出接口清洁警告。`.
+- `options-v141.png` (from `FeatureUiTest-v141.exe`, mode `main-off`): SM/media/display checkboxes were unchecked while the status line still showed the deployed all-on state; copied to `docs/images/options.png`.
+
+The harness never clicked the final install button and did not write to the GPU, ESP or registry.
+
+### Deployment and final cold boot
+
+1. Final build at 2026-12-31 10:34:01 (`build.ps1`), 29,253,632 B, SHA-256 `F24A7A7C...`.
+2. Installed with the final exe using elevated `--install-silent` at 10:34:10–10:34:19; `install.log` recorded `版本 1.4.1`, all five options on, the detection summary (`当前 CUDA 可用 SM 数：24 / 24`, `GPC0 mask=0x1（1 个 TPC，2 个 SM）`), the GPU-damage warning, the display-cleaning warning, `内嵌资源: old EFI=1522688 B, display EFI=549376 B`, ESP deployment and `BootNext=Boot0001`.
+3. A full shutdown was issued at 10:34:36 and the machine was powered on; boot time `LastBoot=2026-12-31T10:35:44`.
+4. Post-boot verification:
+   - CUDA: `{"cuInit": 0, "cuDeviceGet": 0, "cuDeviceGetName": 0, "name": "NVIDIA CMP 30HX", "smCountStatus": 0, "smCount": 24}`.
+   - `nvidia-smi`: BAR1 **8192 MiB**; Display Active `Enabled`, Display Attached `Yes`; 30HX/WDDM `3840×2160@160Hz`, Intel iGPU `3840×2160@59Hz`, both `Status=OK`, `ConfigManagerErrorCode=0`.
+   - Gen3 task reached **Gen3 x16** (verified from the Gen3 log at ~10:36:04).
+   - Planned tasks: only `CMP30HX-ChainBootNext` (`--boot-task`) and `CMP30HX-Gen3Speed` (`--gen 3 --wait 30`), both Ready/SYSTEM; no `TEMP-*` tasks.
+   - ESP `Q:\EFI\30HX\FEATURES.CFG`: `TPC=1`, `MEDIA=1`, `DISPLAY=1`; `tu116-gen3.txt`, `tu116-rebar.txt`, `tu116-tpc-unlock.txt`, `tu116-media.txt` all =1.
+   - Latest display log `L0000019.LOG` (2026-12-31T10:35:40): `CMPUNLOCKER-FEATURES: tpc=true media=true display=true`, `FUSE_SHADOWS ... tpc_unlk=0 sms=24`, `FUSE_FEATURES tpc=true media=true display=true`, `FUSE_DISPLAY_V2 READY devid=2189 sms=24`, `HANDOFF_READY Full`.
+   - `loader.log` (10:35:38): `TPC-UNLOCK: PRE stat=(0x31,0x30,0x30)`, `GPC0 detected disabled TPC mask=0x1`, `TPC-UNLOCK: POST stat=(0x30,0x30,0x30) opt=(0x0,0x0,0x0)`, `CMP30HX-GEN3: SUCCESS`.
+
+Evidence was collected in the build workspace (ignored `.tools\feature-test\final-v141-evidence\verification.txt` and the copied display/loader logs); it is not part of the distributed binary.
+
+### Not tested / limits
+
+- No physical hardware-damage experiment was performed; the warnings are advisory.
+- Detection is a current CUDA SM count plus EFI/loader log inspection, not a direct physical fuse measurement; logs may be unavailable or stale, and a card already unlocked by another tool can be ambiguous.
+- `--install-silent` logs without an interactive confirmation prompt.
+- A transient 4K160 display anomaly after warm reboots was observed on this machine during earlier experiments; it was not resolved and is outside v1.4.1's scope. The final verification used a cold boot.
+- No actual media decode/encode workload or physical USB boot was run for this release (unchanged from v1.4.0).
+
 ## v1.4.0 optional 24 SM, video and display unlocks (2026-12-31)
 
 Release/installed executable: 29,242,368 B, SHA-256:

@@ -54,7 +54,9 @@ The display EFI prints `CMPUNLOCKER-FEATURES: POLICY ...`, `CMPUNLOCKER-FEATURES
 - Uses the NVIDIA RM escape interface (`\\.\NvAdminDevice`) to request PCIe Gen3 after the driver is ready.
 - Verified via `LastTaskResult=0` and RM status in tests.
 
-## Installer sequence (v1.1.1 base; v1.4.0 adds feature switches)
+## Installer sequence (v1.1.1 base; v1.4.0 adds feature switches; v1.4.1 adds safety prechecks)
+
+In v1.4.1 the GUI performs two safety confirmations before calling `Installer.Install` (see "Pre-unlock safety checks" below); the silent CLI path skips the dialogs but still logs the detection and warnings. The numbered deployment sequence itself is unchanged:
 
 1. Validate admin rights, CMP 30HX (`10DE:2189`) display class key, Secure Boot off, and the display driver.
 2. Extract embedded assets (legacy EFI/payloads, display EFI template, tools, licenses) to a staging directory.
@@ -71,9 +73,20 @@ The display EFI prints `CMPUNLOCKER-FEATURES: POLICY ...`, `CMPUNLOCKER-FEATURES
 
 The installer does not install or modify a driver, does not flash the VBIOS/SPI, and does not write OTP/fuses.
 
+## Pre-unlock safety checks (v1.4.1)
+
+- `src/SmCheck.cs` implements a read-only `SmCheck.Detect(espRoot)`:
+  - queries the current SM count through `System32\nvcuda.dll` (`cuInit` → device → `cuDeviceGetAttribute(..., CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT=16, ...)`); no CUDA Toolkit is bundled and no GPU configuration call is made;
+  - reads the newest `\EFI\40HX\LOGS\L*.LOG` for `FUSE_SHADOWS ... sms=`, `FUSE_FEATURES ... tpc=` and parses `\loader.log` for `TPC-UNLOCK` lines including the `GPCn detected disabled TPC mask=0x...` mask and the `TPC-UNLOCK: POST` state;
+  - builds a `SmCheckResult` with CUDA/EFI SM counts, the disabled TPC/SM counts, the mask text, whether the EFI/loader evidence is available, and a human-readable summary. It treats 22 SM as masked cores, 24 SM with a mask as currently unlocked, 24 SM without readable logs as ambiguous, and reports a failure if neither CUDA nor EFI logs can be read.
+- `src/SafetyWarnings.cs` holds the GPU-damage warning, the display-connector cleaning warning and the two confirmation texts. The warnings are advisory; the detection is not a physical fuse readout.
+- `MainForm.ConfirmSmUnlockSafety` (only when `chkSm` is checked) shows the detection summary plus the damage warning; `ConfirmDisplayCleaningSafety` (only when `chkDisplay` is checked) shows the cleaning warning. Both use Yes/No with the default button set to **No**, and both are called by `OnInstall` before the deployment summary and by `OnUsbRescue` after drive selection but before staging/formatting. A No answer aborts with no writes.
+- `Installer.Install` repeats the SM detection and appends the detection summary, the GPU-damage warning and the display-cleaning warning to `install.log` when the corresponding option is enabled. The `--install-silent` CLI does not show dialogs; it logs the same information with a note that the GUI requires confirmation.
+- The main form adds a persistent red safety label beside the feature checkboxes and logs a safety line at startup. Completion messages remind the user to power off and clean connectors before the next boot and to stop if instability appears.
+
 ## USB boot/rescue builder (v1.2.0)
 
-The GUI button `U盘救援` invokes `UsbRescue.Create` after an explicit drive selection and format confirmation. The required sequence is:
+The GUI button `U盘救援` invokes `UsbRescue.Create` after an explicit drive selection and format confirmation. Since v1.4.1 the GUI also calls the two safety confirmations (when SM/display are checked) before staging and formatting. The required sequence is:
 
 1. Validate that the process is elevated and the target is a removable volume with a drive letter (except for the internal test-only non-removable override).
 2. Build and validate the complete staging tree **before** touching the USB:
@@ -187,3 +200,5 @@ See [VERIFICATION.md](VERIFICATION.md).
 - The USB builder does not add firmware boot entries, so starting from the USB depends on the motherboard's firmware boot menu/enumeration of the device.
 - v1.4.0 verified the 24SM/video/display switches with real reboots, CUDA SM counts, fuse register logs and EFI logs; no actual media playback/encode workload was run. No physical USB boot was tested for the new feature file.
 - The final all-on boot used the final EFI and all-on configuration; the installed UI executable was subsequently updated to the release build with a shortened hint text only.
+- v1.4.1 pre-unlock detection is advisory software inspection (CUDA current SM count plus EFI/loader log masks), not a direct fuse measurement; it can be ambiguous if logs are unavailable/stale or the card was already unlocked by another tool. Silent installs do not show interactive confirmation; the warnings do not prevent deployment when the user answers Yes. No hardware-damage experiment was performed. No EFI/VBIOS/firmware asset changed in v1.4.1.
+- A transient 4K160 display anomaly after warm reboots was observed on the test machine; it was not fixed in v1.4.1 (out of scope) and final verification used a cold boot.

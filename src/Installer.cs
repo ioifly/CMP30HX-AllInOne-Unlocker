@@ -103,6 +103,18 @@ namespace Cmp30HxAllInOne
             AppendLog(log, "设备: " + st.DriverDesc + " | 驱动 " + st.DriverVersion + " | VBIOS " + st.VbiosVersion + " | SecureBoot=0");
             AppendLog(log, "当前状态: DisplayActive=" + st.DisplayActive + " BAR1=" + st.Bar1MiB + "MiB " + st.Gen3Status);
 
+            if (opt.Sm)
+            {
+                SmCheckResult smCheck = SmCheck.Detect(st.EspRoot);
+                string smSummary = (smCheck.Summary ?? "").Replace("\r\n", " ; ").Replace("\n", " ; ").Replace("\r", " ; ");
+                AppendLog(log, "开核前核心屏蔽检测: " + smSummary);
+                AppendLog(log, "开核风险警告: " + SafetyWarnings.SmDamageWarning + "（图形界面部署前会要求确认；静默安装请自行确认风险）");
+            }
+            if (opt.Display)
+            {
+                AppendLog(log, "显示输出解锁前接口警告: " + SafetyWarnings.DisplayCleaningWarning + "（图形界面部署前会要求确认；静默安装请自行确认接口清洁）");
+            }
+
             // Extract all embedded assets to a staging directory before changing anything.
             Directory.CreateDirectory(AppPaths.StagingDir);
             ExtractAssets(AppPaths.StagingDir);
