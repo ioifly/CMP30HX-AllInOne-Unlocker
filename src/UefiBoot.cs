@@ -302,6 +302,12 @@ namespace Cmp30HxAllInOne
             DeleteVar("BootNext");
         }
 
+        public static void DeleteBootEntry(int slot)
+        {
+            if (slot < 0 || slot > 0xFFFF) throw new ArgumentOutOfRangeException("slot");
+            DeleteVar("Boot" + slot.ToString("X4"));
+        }
+
         public static void ArmWindowsFallback()
         {
             int slot = FindWindowsSlot();

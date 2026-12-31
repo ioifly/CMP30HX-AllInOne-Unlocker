@@ -157,5 +157,18 @@ namespace Cmp30HxAllInOne
             string script = "$x = Export-ScheduledTask -TaskName " + Q(name) + " -ErrorAction Stop; Write-Output $x";
             return RunPS(script, 30000);
         }
+
+        public static bool DisableTask(string name, Action<string> log)
+        {
+            string script =
+                "$t = Get-ScheduledTask -TaskName " + Q(name) + " -ErrorAction SilentlyContinue; " +
+                "if($t){ $t | Disable-ScheduledTask -ErrorAction SilentlyContinue | Out-Null; Write-Output 'disabled' } " +
+                "else { Write-Output 'not-found' }";
+            ProcResult r = RunPS(script, 30000);
+            if (log != null)
+                log("禁用计划任务 " + name + ": exit=" + r.ExitCode + " " +
+                    ((r.StdOut ?? "").Trim().Replace("\r", " ").Replace("\n", " ")));
+            return r.ExitCode == 0;
+        }
     }
 }

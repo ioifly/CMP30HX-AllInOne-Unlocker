@@ -54,22 +54,22 @@ The display EFI prints `CMPUNLOCKER-FEATURES: POLICY ...`, `CMPUNLOCKER-FEATURES
 - Uses the NVIDIA RM escape interface (`\\.\NvAdminDevice`) to request PCIe Gen3 after the driver is ready.
 - Verified via `LastTaskResult=0` and RM status in tests.
 
-## Installer sequence (v1.1.1 base; v1.4.0 adds feature switches; v1.4.1 adds safety prechecks; v1.6.0 adds VBIOS source selection)
+## Installer sequence (v1.1.1 base; v1.4.0 adds feature switches; v1.4.1 adds safety prechecks; v1.6.0 adds VBIOS source selection; v1.7.0 adds transactions and guard fields)
 
-In v1.4.1 the GUI performs two safety confirmations before calling `Installer.Install` (see "Pre-unlock safety checks" below); the silent CLI path skips the dialogs but still logs the detection and warnings. The numbered deployment sequence itself is unchanged:
+In v1.4.1 the GUI performs two safety confirmations before calling `Installer.Install` (see "Pre-unlock safety checks" below); v1.7.0 adds an environment preflight before them. The silent CLI path runs EnvCheck and skips interactive dialogs but still logs the detection and warnings. The numbered deployment sequence:
 
 1. Validate admin rights, CMP 30HX (`10DE:2189`) display class key, Secure Boot off, and the display driver.
 2. Extract embedded assets (legacy EFI/payloads, display EFI template, tools, licenses) to a staging directory.
 3. Resolve the VBIOS input through `VbiosSource.Load(opt)` (`src/VbiosSource.cs`): with an empty `opt.VbiosFilePath`, read the **currently running VBIOS** with `NvAPI_GPU_GetVbiosImage` (via `System32\nvapi64.dll`; see `src/NvApi.cs`); with a file path, read that GPU-Z-exported `.rom/.bin` and record it as `gpuz-file`. Both paths then use the same normalization/validation pipeline.
-4. Normalize the VBIOS image to the 327,168-byte Option ROM layout. A NVAPI running-image chain can be shorter than the full Option ROM (real stock images are 326,656 B); the installer pads the missing trailing bytes with 0xFF. A 1,047,040-byte full dump is also accepted via extraction at 0x28600. Validate PCI ID `10DE:2189`.
+4. Normalize the VBIOS image to the 327,168-byte Option ROM layout. A NVAPI running-image chain can be shorter than the full Option ROM (real stock images are 326,656 B); the installer pads the missing trailing bytes with 0xFF. A 1,047,040-byte full dump is also accepted via extraction at 0x28600; v1.7.0 also scans any other file at 512-byte offsets for a valid 327,168-byte 30HX Option ROM. Validate PCI ID `10DE:2189`, the 25 PADCTL sites, FWSEC and the three sum8 checksum blocks.
 5. Extract the 40,432-byte FWSEC from that Option ROM (for the table/code+data layout) and check its metadata against the display-EFI loader constants.
 6. Rebuild the 327,168-byte display override from the same Option ROM using the C# port of the display project's patch set.
 7. Locate and patch the FWSEC bytes inside the display EFI template by its pinned prefix and SHA-256 (the v1.4.0 EFI places the base segment at `0x6B2F0`; no fixed offset is assumed).
-8. Mount ESP, find/reuse the legacy CMP30HX Unlock boot entry, and back up registry, Boot variables, ESP files and task XMLs.
+8. Mount ESP, create the pre-install backup (registry export, Boot variables, ESP files, task XMLs, old config and old installed exe), then find/reuse the legacy CMP30HX Unlock boot entry. v1.7.0 wraps the entry lookup and all subsequent writes in a transaction.
 9. Save the generated VBIOS/FWSEC/EFI artifacts to the backup folder.
 10. Copy the app, tools and licenses into `C:\ProgramData\CMP30HX-Unlocker\`.
 11. Write the patched display EFI, feature file and markers to ESP. Write the generated display override and full display/RM profile only when `DISPLAY=1`; when `DISPLAY=0`, remove `vbios` and the display-only RM keys while keeping the CPU-RM/GSP-off and Gen3 settings.
-12. Install/refresh the SYSTEM tasks, write `config.ini` (including all five feature switches and `vbios_source`; file source also writes `vbios_source_file`), set one-shot `BootNext` to the legacy unlock entry, and remove staging.
+12. Install/refresh the SYSTEM tasks, write `config.ini` (including all five feature switches, `vbios_source`, `guard_pending=1`, `guard_backup`, `guard_install_utc_ticks`, `guard_old_slot`, `guard_old_slot_created` and existing rollback state), set one-shot `BootNext` to the legacy unlock entry, and remove staging. If any write after the backup fails, the catch calls `RollbackFailedInstall` and throws.
 
 The installer does not install or modify a driver, does not flash the VBIOS/SPI, and does not write OTP/fuses.
 
@@ -84,11 +84,58 @@ The installer does not install or modify a driver, does not flash the VBIOS/SPI,
 - `Installer.Install` repeats the SM detection and appends the detection summary, the GPU-damage warning and the display-cleaning warning to `install.log` when the corresponding option is enabled. The `--install-silent` CLI does not show dialogs; it logs the same information with a note that the GUI requires confirmation.
 - The main form adds a persistent red safety label beside the feature checkboxes and logs a safety line at startup. Completion messages remind the user to power off and clean connectors before the next boot and to stop if instability appears.
 
+## Environment preflight, presets and rollback (v1.7.0)
+
+### Environment checks
+
+`src/EnvCheck.cs` and `src/EnvCheckDialog.cs` add purely advisory/preflight checks without modifying the boot chain:
+
+- admin (`Installer.IsAdministrator`), Windows firmware type via `GetFirmwareType` (UEFI expected), Secure Boot registry value, CMP 30HX display class key, BitLocker via WMI `Win32_EncryptableVolume` protection/conversion codes, and enabled scheduled tasks matching `40HX|P104|P2UNLOCK|PSeries`;
+- in system mode only, `PsUtil.MountEsp` plus a real write-read-delete of `\EFI\cmp30hx_envcheck_<guid>.tmp` and a 64 MB free-space check; on USB mode the corresponding report item explicitly says the internal ESP is not tested/written;
+- `EnvCheck.ValidateOrThrow` throws on Fail for silent CLI. GUI system install runs the check before safety confirmations; GUI USB mode runs it after drive selection and before formatting. Fail blocks deployment; Warn is repeated in the deployment confirmation and logged.
+- BitLocker is advisory only; there is no automatic suspend/resume. Conflicting tasks are reported but not paused/deleted in v1.7.0. The check does not perform a GPU driver sanity test beyond registry presence.
+- The dialog scales its client coordinates with the system DPI exactly like `MainForm` (760×560 logical => 1140×840 at 150%).
+
+`MainForm.ApplyStablePreset` sets Gen3/ReBAR/Display on and SM/Media off; `ApplyFullPreset` sets all five on. The preset buttons only change UI state—no write happens until deployment is confirmed. Default startup state remains all-on.
+
+### Install transaction
+
+`Installer.BackupConfiguration` now also saves `config.ini` and `tool\CMP30HX-Unlocker.exe` (when present) alongside the existing GPU registry export, ESP files, task XMLs and boot variables. It is called before `EnsureOldEntry`.
+
+After that, the code from `EnsureOldEntry` through `SetBootNext` is inside a try/catch. On exception, `Installer.RollbackFailedInstall` calls `RollbackTools`:
+
+- `DeleteManagedGpuValues` deletes `vbios` plus the 17 names in `AppPaths.DisplayProfileDwords`; `reg import` of `gpu-class.reg` then restores the snapshot. Deleting first is necessary because `reg import` does not remove values absent from the export.
+- `RestoreEspFromBackup` copies backed-up files and deletes managed files that did not exist in the snapshot.
+- `RestoreTasksFromBackup` re-registers old task XML or removes tasks absent before.
+- `RestoreBootVarsFromBackup` restores `BootOrder`/`BootNext`; `DeleteBootSlotIfCreated` removes a newly created `BootXXXX`.
+- Previous config and installed exe are restored from the backup, or newly created ones are deleted (deletion can fail if the exe is running; that is logged).
+- The backup/install log and VBIOS build artifacts are deliberately not removed. The error includes the original exception and whether rollback completed.
+
+If rollback itself fails, the original exception is logged and a user-facing message directs to “卸载 / 清理”. There is no cross-process install journal: this is best-effort in-process rollback, not crash recovery.
+
+### First-boot guard
+
+`src/BootGuardState.cs` reads/edits the installed `config.ini` with comments preserved. `src/RollbackTools.cs` shares the same restore helpers used by the install transaction. `BootTask.Run` behavior after v1.7.0:
+
+1. If `boot_rollback=1`, immediately set `BootNext` to Windows and log `ROLLBACK_ACTIVE`—never re-arm the old chain; return.
+2. If `guard_pending=1`, the normal handoff check additionally requires the latest display EFI log's UTC write time to be newer than `guard_install_utc_ticks`. A log from an earlier boot within the five-minute window is not accepted.
+3. If the handoff is valid and the old boot slot exists, `MarkBootConfirmed` sets `guard_pending=0`, `boot_rollback=0`, records `guard_last_confirm`, deletes any stale rollback notice, and the task arms `BootNext` to the old unlock slot.
+4. If `guard_pending=1` and the handoff/slot check fails, `PerformAutoRollback`:
+   - `RestoreGpuRegistryFromBackup` (same delete-then-import semantics), logging `registryRestored`;
+   - restores backup Boot variables and filters all entries whose description contains `CMP30HX` from `BootOrder` while keeping Windows present;
+   - `UefiBoot.ArmWindowsFallback()` sets `BootNext` to Windows Boot Manager;
+   - deletes a newly created old boot slot if `guard_old_slot_created=1`;
+   - disables `CMP30HX-Gen3Speed`; leaves `CMP30HX-ChainBootNext` as fallback guard;
+   - `BootGuardState.MarkRollback` writes `boot_rollback=1`, `guard_pending=0`, rollback time/reason; `WriteNotice` creates `auto-rollback-notice.txt`;
+   - `MainForm.CheckAutoRollbackNotice` consumes the notice once on startup and shows a warning; `MainForm.UpdateModeUi` shows red rollback status while `boot_rollback=1`.
+
+Limitations: this only covers the first boot after install and the launch state that follows it. It is not a Windows Code-43 auto-heal, not a multi-boot NVRAM watchdog (the reference tool has a separate pre-OS `efi_guard.efi`/Nvram counter design, which this project did not adopt), and does not roll back previous installed exe changes after a boot failure. If the registry restore fails, the tool still stops the unlock chain so Windows can boot; details go to `boot-task.log`.
+
 ## USB boot builder (v1.2.0; v1.5.0 adds USB-only deployment mode)
 
-Since v1.5.0 the main deployment-mode selector has `U盘启动` (write the USB only, no system changes) alongside system installation. The existing `U盘救援` button is a shortcut that selects USB mode and runs the same `UsbRescue.Create` flow. After an explicit drive selection and format confirmation, the GUI calls the two safety confirmations when SM/display are checked, before staging and formatting. The required sequence is:
+Since v1.5.0 the main deployment-mode selector has `U盘启动` (write the USB only, no system changes) alongside system installation. The existing `U盘救援` button is a shortcut that selects USB mode and runs the same `UsbRescue.Create` flow. After an explicit drive selection, v1.7.0 runs the environment check with `includeEspWriteTest=false`; then the GUI calls the two safety confirmations when SM/display are checked, before staging and formatting. The required sequence is:
 
-1. Validate that the process is elevated and the target is a removable volume with a drive letter (except for the internal test-only non-removable override).
+1. Validate that the process is elevated and the target is a removable volume with a drive letter (except for the internal test-only non-removable override). v1.7.0's read-only environment check runs in the GUI before staging and in `--usb-build-silent` before option parsing; it never tests/writes the internal ESP. `UsbRescue.CreateCore` itself still performs its existing elevation and volume checks for direct/test callers.
 2. Build and validate the complete staging tree **before** touching the USB:
    - obtain the VBIOS through `VbiosSource.Load(opt)` (default NVAPI running image, or the selected GPU-Z-exported file) and normalize it;
    - extract FWSEC and rebuild the display override;
@@ -124,7 +171,7 @@ The builder writes no UEFI Boot variables (`BootXXXX`, `BootOrder`, `BootNext`),
 - The USB builder exposes the same `AppPaths.UsbDisplayEfiPath` constant used by its verification. The legacy EFI chain still reads `\EFI\30HX\FEATURES.CFG` from the USB root; the display EFI runs from its USB-only directory.
 - Pure USB boot (no internal deployment) was tested on a physical 16 GB drive. Windows entered with **24 SM** (CUDA) and **8 GiB BAR1**, but display `Disabled/No` and Gen3 `Gen1`/`max Gen2` (Gen3 request `0x56`): display and Gen3 require the Windows VBIOS/RM profile and Gen3 startup task that USB-only mode deliberately does not write. The boot-stage display EFI log still shows the TPC/media/display stages executed.
 - A normal Windows boot with no internal project deployment and without selecting the USB returns to stock (22 SM, 64 MiB BAR1, display off). If an internal deployment exists, USB mode does not remove it; the GUI shows a red warning and unplugging the USB does not restore stock until `卸载 / 清理` is run.
-- `Program.cs` accepts `--usb-build-silent <drive> [gen3=1,rebar=1,sm=1,media=1,display=1]` for scripted builds; it has no interactive safety confirmation and formats the removable drive. The USB builder logs the detection result and warnings to the USB log. `Installer.Uninstall` now also calls `UefiBoot.RemoveProjectEntriesWithBcdEdit()` because raw `BootXXXX` deletion alone can be undone by the firmware from the BCD firmware application object on the next boot.
+- `Program.cs` accepts `--usb-build-silent <drive> [gen3=1,rebar=1,sm=1,media=1,display=1]` for scripted builds; v1.7.0 runs `EnvCheck.Run(false)` and `ValidateOrThrow` before parsing/building, then formats the removable drive with no interactive safety confirmation. The USB builder logs the detection result and warnings to the USB log. `Installer.Uninstall` now also calls `UefiBoot.RemoveProjectEntriesWithBcdEdit()` because raw `BootXXXX` deletion alone can be undone by the firmware from the BCD firmware application object on the next boot.
 
 ## VBIOS source abstraction and built-in GPU-Z (v1.6.0)
 
@@ -210,8 +257,9 @@ The full uninstall intentionally does not delete P104Unlock state, 40HX files in
   - after a previous VBIOS override (for example v1.0.1's fixed display override), it returns that **running override**.
 - v1.1.0 removed the bundled fixed `display-override.rom` and the VBIOS version-string gate. v1.1.1 added padding for stock NVAPI running-image chains that omit trailing 0xFF Option ROM padding. The installer always reads the current running image and rebuilds from it.
 - Current capability/validation:
-  - accepted input: a valid 30HX Option ROM image between 0x4E000 and 0x4FE00 bytes (the missing trailing 0xFF padding is filled), 327,168 bytes, or a 1,047,040-byte full dump with two identical 327,168-byte copies;
+  - accepted input: a valid 30HX Option ROM image between 0x4E000 and 0x4FE00 bytes (the missing trailing 0xFF padding is filled), 327,168 bytes, a 1,047,040-byte full dump with two identical 327,168-byte copies, or (v1.7.0) any file with a valid 327,168-byte 30HX Option ROM at a 512-byte-aligned offset;
   - Option ROM header/PCIR must advertise vendor/device `10DE:2189`;
+  - the three sum8 blocks `0x0–0xF200`, `0x20200–0x2B800`, `0x2B800–0x4E000` must each add to 0 mod 256 on every normalized input (v1.7.0; rejects corrupt/jump-byte images that prior versions might have read);
   - display patch PADCTL sites must total 25 (stock or already-patched form);
   - FWSEC must extract as 40,432 bytes and its descriptor must match the display EFI's loader constants (`IMEMLoadSize=0x9A00`, `DMEMLoadSize=0x3F0`, `IMEMSecBase=0x400`, `IMEMSecSize=0x9600`, etc.).
   - If these checks fail, installation aborts before mounting ESP or writing the registry.
@@ -247,4 +295,7 @@ See [VERIFICATION.md](VERIFICATION.md).
 - A transient 4K160 display anomaly after warm reboots was observed on the test machine; it was not fixed in v1.4.1 (out of scope) and final verification used a cold boot.
 - v1.5.0 USB-only mode does not provide Windows display output or Gen3: those require the VBIOS/RM registry profile and Gen3 startup task omitted by design. It does not remove an existing internal deployment, so unplugging the USB restores stock only when no internal deployment is present. NVDEC/NVENC was verified only by boot-stage fuse logs, not a workload.
 - v1.6.0 file-source validation/install and a temporary-VHD USB build were tested, but no physical USB was available for a fresh physical build/boot. The v1.5.0 physical USB boot/coexistence evidence remains valid for the unchanged boot/USB layout.
+- v1.7.0 environment checks are advisory except Fail; BitLocker is not suspended automatically and conflicting old tasks are not auto-paused. `--install-silent` and `--usb-build-silent` run the preflight, but the GUI and CLI do not share a persistent report file.
+- v1.7.0 install rollback and first-boot rollback are best-effort and do not remove logs/backups/installed tool files after a boot rollback. The first-boot guard is not a pre-OS NVRAM watchdog (no guard EFI was added) and does not run on later boots once `guard_pending` is cleared.
+- v1.7.0 does not auto-heal runtime Code 43 or display-driver failures after Windows has already booted. A boot-rollback failure is recorded in `boot-task.log` and may require “卸载 / 清理” or manual repair.
 - The legacy loader's chain-target pin scans every volume, so the USB display EFI must stay on `\EFI\CMP30HX-USB\BOOTX64.EFI`. Old v1.2–v1.4 USB images with `\EFI\30HX\BOOTX64.EFI` should be rebuilt.

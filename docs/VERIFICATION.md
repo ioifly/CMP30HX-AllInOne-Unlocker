@@ -7,6 +7,153 @@ Test environment:
 - Intel iGPU as secondary display.
     - Driver used during the tests: 32.0.16.2172 (621.72 RainCandy/CMP modified). The app does not check driver version. The default NVAPI VBIOS source requires the driver to expose `NvAPI_GPU_GetVbiosImage`; v1.6.0's optional GPU-Z file source does not call that API but still requires a working driver for device detection and the rest of the deployment.
 
+## v1.7.0 environment preflight, stable preset, transactional install and first-boot rollback (2026-12-31)
+
+Release/installed executable: 29,303,808 B, `FileVersion 1.7.0.0`, SHA-256:
+
+```text
+9202CB1B225F3A33B8169B4B852F180BA8E2B2A7E4407A65A7A966E555973119
+```
+
+The installed copy at `C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe` had the same hash. No EFI, firmware payload, VBIOS patch algorithm or embedded binary asset changed. The display EFI asset remained 549,376 B, SHA-256 `9C40756DC0F438AD2BD52553C3A5A80C0B272546D48C758BFC63EDACC20923E3`; the embedded GPU-Z remained 11,640,832 B, SHA-256 `064150DEBA75FA350CC46CD778345399DC12E059AE5FE2798B382074AEC2C76B`. The physical USB was absent again for this release (only C: and D: volumes existed).
+
+### Reference-tool analysis (no code or binary copied)
+
+The user-provided community tool at `%LOCALAPPDATA%\DadaGuai\Library\apps\tool-a871e647\...\tool-a871e647.exe` (2,772,992 B, SHA-256 `4BD0DA50...`) has original filename `CMP30HX-UnlockTool-v2-SafeFix.exe` and internal tool version `2.1.1-hellwing` (catalog version 2.1.0). It was inspected statically and with dnSpy console decompilation in the workspace (not added to the project). Its manifest resources are `efi_dp_gen3.efi`, `efi_flr.efi`, `efi_guard.efi`, `stock_2e.rom` and an icon; its C# code has UEFI/firmware-update, FLR, BootGuard and rollback engines.
+
+Design features identified and used as product inspiration: environment self-check (UEFI, Secure Boot, BitLocker, ESP real write test, conflicting tasks), explicit stable no-TPC mode as the recommended choice, pre-OS NVRAM boot guard with automatic rollback, transactional install rollback, and a more comprehensive VBIOS ROM validator (anchor/checksum scan). Its new single-EFI/FLR architecture was **not** integrated: no license/source for those resources was provided with the tool, and the project's existing old-EFI + display-EFI chain already has extensive real-hardware verification. None of the reference tool's C# code, EFI files or ROM resources are in the repository, the installer assets, or the release. The v1.7.0 C# implementation is independently written against the existing project interfaces.
+
+### Environment self-check (`EnvCheck.cs`, `EnvCheckDialog.cs`)
+
+`EnvCheck.Run(includeEspWriteTest)` checks admin rights, firmware type (UEFI), Secure Boot registry state, CMP 30HX presence, BitLocker WMI protection/conversion state, and enabled scheduled tasks matching known old `40HX/P104/PSeries/P2UNLOCK` names. In system mode it mounts the ESP, writes a unique `\EFI\cmp30hx_envcheck_<guid>.tmp`, flushes/reads it back, verifies content, deletes it, and checks at least 64 MB free. In USB mode the ESP test is skipped (read-only).
+
+Elevated probe (`EnvProbe.exe`, compiled from the same source, with a temporary ESP write test):
+
+```text
+hasFail=False hasWarn=False bitlocker=False esp=Q:
+[通过] 管理员权限：已以管理员身份运行
+[通过] 启动模式（UEFI）：UEFI 启动模式正常
+[通过] Secure Boot：Secure Boot 已关闭
+[通过] CMP 30HX 显卡：已检测到 10DE:2189（NVIDIA CMP 30HX (RainCandy Technology)）
+[通过] BitLocker：系统盘未启用 BitLocker 保护或保护已暂停
+[通过] 40HX/P104 解锁任务：未检测到已启用的常见旧调速/解锁任务
+[通过] ESP 读写测试：已实际写入临时文件、读回校验并删除（Q:，剩余 234 MB）
+```
+
+No `cmp30hx_envcheck_*.tmp` file remained. A non-elevated probe failed admin rights, BitLocker WMI access and the ESP write, as expected (the shipped GUI/CLI is admin-manifested). The UI screenshot from the real `EnvCheckDialog` with the elevated report is `ui-v170-envcheck.png` (1140×840 at 150% DPI, after adding DPI scaling). Earlier, an unscaled 760×560 capture was rejected and the dialog was changed to scale like `MainForm`.
+
+`EnvCheckDialog` renders the report with Pass/Warn/Fail badges in a multiline box and uses the same panel that is shown on failed GUI preflight. The environment check is run before SM/display safety confirmations on GUI system install, after drive selection but before formatting on USB mode, and before writes in `--install-silent` / `--usb-build-silent`.
+
+### Stable/full presets and UI
+
+Final UI harnesses instantiate the real `MainForm` (source compiled, screenshots captured at 150% DPI):
+
+- system mode, all five on, GPU-Z file validated: 146,244 B, SHA-256 `D98E25E2...`; env button and both presets present; label `已校验: cmp30hx-vbios.rom (327168 B)`;
+- stable preset test: `gen3=True rebar=True sm=False media=False display=True`; label records the selected stable preset; image 144,917 B;
+- both `main-off` and USB modes still operate; screenshots `ui-v170-main-off.png` (146,228 B) and `ui-v170-usb.png` (148,414 B) captured;
+- default checkboxes remain all on; stable preset is an explicit action.
+
+### First-boot guard success path
+
+The install wrote `boot_rollback=0`, `guard_pending=1`, `guard_backup=<backup>`, `guard_install_utc_ticks=<UTC ticks>`, `guard_old_slot=0000`, `guard_old_slot_created=0` to `config.ini`. The first reboot after installation (normal chain) produced:
+
+```text
+boot-task.log:
+[2026-12-31 13:37:13] BOOT-GUARD CONFIRMED: first boot after installation reached Windows; guard counter cleared.
+[2026-12-31 13:37:13] ARM old Boot0000 (guard=true)
+config.ini: boot_rollback=0, guard_pending=0, guard_last_confirm=2026-12-31 13:37:13
+auto-rollback-notice.txt: absent
+```
+
+The same confirmation was observed on an earlier v1.7.0 candidate install/reboot at 13:27:19. Thus the guard did not false-trigger after a valid handoff.
+
+### First-boot guard failure simulation (rollback path)
+
+To exercise the failure path without a broken GPU, a test script temporarily set `guard_pending=1` and `guard_install_utc_ticks` to a future UTC tick value (so the current display log could not be “after installation”), then ran the installed exe with `--boot-task`. No reboot was required for this branch test.
+
+Observed:
+
+- `boot-task.log`: `BOOT-GUARD ROLLBACK: first unlock boot did not complete a valid Windows handoff; reason=guard log is not newer than installation ...`;
+- `回滚：已清除项目写入的 17 个显示/RM 值与 vbios，随后按快照恢复。`;
+- `回滚：恢复 GPU 类注册表 export=...\backup\20261231-132520\gpu-class.reg exit=0`;
+- `回滚：已恢复 BootOrder。`; `已恢复原 BootNext。`; `已从 BootOrder 移除 CMP30HX 解锁/旧显示项（保留 Windows=0002，新顺序项数=2）。`;
+- `禁用计划任务 CMP30HX-Gen3Speed: exit=0 disabled`; `BOOT-GUARD ROLLBACK COMPLETE: chain stopped, registryRestored=True, Gen3 task disabled, notice written.`;
+- `CMP30HX-ChainBootNext` remained Ready/SYSTEM; `CMP30HX-Gen3Speed` became Disabled/SYSTEM; `BootOrder=0002,0003`, `BootNext=0002` (Windows Boot Manager); `auto-rollback-notice.txt` created and displayed the detailed recovery message; `config.ini` recorded `boot_rollback=1`, `guard_pending=0`, `guard_rollback_time=2026-12-31 13:28:56`.
+
+The test state was then restored by a normal v1.7.0 reinstall. This verifies the registry removal+import, boot-order filtering, Windows fallback, task disable and notice. The final production config is active again and the final reboot completed the guard success path.
+
+### Transactional install rollback
+
+A test-only build compiled the same sources with `/define:CMP30HX_TEST`; the production `build.ps1` does not define it. The test build reads `CMP30HX_TEST_FAIL_AFTER_BOOTNEXT=1` and throws after `SetBootNext`, i.e. after ESP, registry, tasks, config, installed exe and boot variables were all changed.
+
+The test install returned **exit 1**. `install.log` recorded:
+
+```text
+部署失败，正在按安装前快照自动回滚: CMP30HX_TEST injected failure after BootNext (test build only)
+自动回滚: 配置快照=...\backup\20261231-133045
+自动回滚: GPU 注册表恢复=True
+... ESP / tasks / BootOrder / BootNext / config.ini / installed program restoration ...
+自动回滚: 已恢复安装前的 config.ini。
+自动回滚: 已恢复安装前的已安装程序副本。
+自动回滚: 已完成（安装目录内日志与备份保留，ESP/注册表/任务/启动变量已尽力恢复）。
+```
+
+An elevated snapshot before the test and another after the rollback compared:
+
+- config hash and installed exe hash;
+- BootOrder (`0002,0003`), BootNext (`0002`), firmware entries;
+- tasks (`CMP30HX-ChainBootNext=Ready`, `CMP30HX-Gen3Speed=Disabled`);
+- GPU values (`RMPcieLinkSpeed=5`, `EnableGpuFirmware=0`, `RmDisableGspLoad=1`, 327,168-byte `vbios` hash `585ecb87...`);
+- all managed ESP files and selectable markers.
+
+`Compare-Object` reported **no differences**. The backup directory and install log were retained. The test-only compile define is absent from the release build, so the environment-variable hook cannot trigger in production.
+
+### VBIOS validation enhancements
+
+`VbiosTools.NormalizeOptionRom` now validates the three sum8 blocks for every normalized input and, for non-standard file sizes, scans 512-byte-aligned offsets for a plausible `10DE:2189` Option ROM that also passes PCI identity and all three checksums.
+
+Probe results (`VbiosSourceProbe.exe` compiled from the final source with embedded assets):
+
+| Input | Result |
+|---|---|
+| 327,168 B stock Option ROM (`107fab88...`) | pass, checksum pass, override `585ecb87...` |
+| 1,047,040 B full dump (`f3d08f0d...`) | pass, checksum pass, override `585ecb87...` |
+| 328,704 B custom dump with stock ROM at offset `0x400` | pass, located at `0x400`, override `585ecb87...` |
+| reference stock `stock_2e.rom` (`f821ef96...`) | pass, override `0b810fad...` |
+| already-applied display override `585ecb87...` (327,168 B) | pass idempotently, checksum pass |
+| 327,168 B stock ROM with one byte flipped | rejected: `VBIOS 校验和块验证失败（0x0..0xF200）` |
+
+The reference `.2e` file was used only as a test input from the external tool's extracted resources; it is not shipped.
+
+### U盘 VHD regression (v1.7.0)
+
+The file-source VHD harness was recompiled from v1.7.0 sources and updated to run the read-only `EnvCheck.Run(false)` preflight before `UsbRescue.CreateCore`. On a 512 MB FAT32 VHD (`V:`, label `GPUZTEST`):
+
+- preflight: `fails=False, warns=False`, ESP test item explicitly recorded “本次模式不需要写入内部 ESP”;
+- `harness exit=0`, `bcdboot exit=0`, verification passed;
+- `EFI\CMP30HX-USB\BOOTX64.EFI` 549,376 B `9C40756D...`, `EFI\30HX\BOOTX64.EFI` absent;
+- GPU-Z file-source build info still `source=gpuz-file`; display override `585ecb87...`; build log includes the new “三段校验和通过” line.
+
+As in v1.6.0, the harness's `Tools\CMP30HX-Unlocker-AllInOne.exe` is the test harness itself, not release-exe evidence. The VHD was detached/deleted after the run. No physical USB build/boot was performed in v1.7.0.
+
+### Final state
+
+After installing the final v1.7.0 build (13:35:27) and rebooting (OS boot `2026-12-31 13:36:44`):
+
+- installed exe `9202CB1B...`, version 1.7.0, `config.ini` version 1.7.0, all five features on, `vbios_source=nvapi`, `boot_rollback=0`, `guard_pending=0`, `guard_last_confirm=2026-12-31 13:37:13`;
+- CUDA **24 SM**; display `Enabled, Yes`; BAR1 **8192 MiB**; Gen3 **active x16**;
+- tasks Ready/SYSTEM: `CMP30HX-ChainBootNext`, `CMP30HX-Gen3Speed`; no `TEMP-*`; volumes only C: and D: (U盘 absent).
+
+### Not tested / limits
+
+- No physical USB drive was present for a v1.7.0 build/boot; only the temporary-VHD build path was verified. The physical v1.5.0 USB boot results remain the physical evidence.
+- BitLocker-protected systems were not tested end-to-end (the test machine has no BitLocker); detection is advisory and the tool does not automatically suspend BitLocker.
+- Conflicting old tasks are detected and warned about, but not paused/deleted automatically; the reference tool's auto-pause behavior was not implemented.
+- The first-boot guard covers only the boot immediately after installation and the one-shot `--boot-task` invocation. It is not a runtime Code-43/fan/display-driver healer, not a general backup, and later boot failures are handled by the existing `ChainBootNext` fallback rather than registry rollback. A failed rollback step is logged and needs “卸载 / 清理” or manual repair.
+- The install transaction rollback test used a compile-time test-only failure injector; the production build omits it. The case of no previous installation (deleting a newly installed exe/config) is implemented and reviewed but was not separately exercised on a second clean machine.
+- No real hardware-damage test, no alternate VBIOS beyond `.21`/`.2e` validation, no DVI/dual-30HX/new mainboard test, and no v1.7.0 test of the unresolved warm-reboot 4K160 display anomaly.
+- Only the two reference design features and the new checksum/scan validation were adopted; the reference's new single-EFI, FLR compute mode and pre-OS NVRAM guard EFI were not adopted.
+
 ## v1.6.0 built-in GPU-Z VBIOS source (2026-12-31)
 
 Release/installed executable: 29,273,600 B, `FileVersion 1.6.0.0`, SHA-256:

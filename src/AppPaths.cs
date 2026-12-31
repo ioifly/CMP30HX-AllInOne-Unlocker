@@ -5,7 +5,7 @@ namespace Cmp30HxAllInOne
 {
     internal static class AppPaths
     {
-        public const string AppVersion = "1.6.0";
+        public const string AppVersion = "1.7.0";
 
         public static readonly string CommonData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         public static readonly string InstallDir = Path.Combine(CommonData, "CMP30HX-Unlocker");
@@ -16,6 +16,7 @@ namespace Cmp30HxAllInOne
         public static readonly string BootTaskLog = Path.Combine(InstallDir, "boot-task.log");
         public static readonly string DiagFile = Path.Combine(InstallDir, "diag.txt");
         public static readonly string ConfigFile = Path.Combine(InstallDir, "config.ini");
+        public static readonly string RollbackNoticeFile = Path.Combine(InstallDir, "auto-rollback-notice.txt");
         public static readonly string BackupDir = Path.Combine(InstallDir, "backup");
         public static readonly string StagingDir = Path.Combine(InstallDir, "staging");
 

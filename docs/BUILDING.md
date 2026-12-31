@@ -112,9 +112,46 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 .\dist\CMP30HX-Unlocker-AllInOne.exe --usb-build-silent E --vbios-file C:\Temp\cmp30hx-vbios.rom
 ```
 
-`CheckFile` accepts 327,168 B Option ROM, 1,047,040 B full dump (two identical 327,168 B copies) or 0x4E000–0x4FE00 B running-image chains (padding trailing 0xFF), then requires `10DE:2189`, 25 PADCTL sites/layout, and 40,432 B FWSEC with display-EFI-compatible metadata. Invalid files leave the UI in its prior source mode when picked interactively; CLI failures exit non-zero after validation (system mode) or write a short `%TEMP%\CMP30HX-usb-build-error.txt` diagnostic (USB mode).
+`CheckFile` accepts 327,168 B Option ROM, 1,047,040 B full dump (two identical 327,168 B copies), 0x4E000–0x4FE00 B running-image chains (padding trailing 0xFF), or (v1.7.0) any file containing a valid 30HX Option ROM at a 512-byte-aligned offset; it validates the three sum8 checksum blocks, then requires `10DE:2189`, 25 PADCTL sites/layout, and 40,432 B FWSEC with display-EFI-compatible metadata. Invalid files leave the UI in its prior source mode when picked interactively; CLI failures exit non-zero after validation (system mode) or write a short `%TEMP%\CMP30HX-usb-build-error.txt` diagnostic (USB mode).
 
 GPU-Z 2.69.0 does **not** provide a usable automatic BIOS-save option: `/save`, `-savebios`, `/savebios` and `-save` created no file in the probe; only `-log` worked. The implementation therefore does not attempt to automate GPU-Z's window. Export remains a manual step inside GPU-Z (select the CMP 30HX, click Save BIOS, choose the destination); the tool then validates the selected file. The on-demand GPU-Z temp folder is not deleted automatically and GPU-Z may write its own settings there.
+
+## Environment preflight, presets and rollback (v1.7.0)
+
+No new binary asset, NuGet package, Rust build or reference-tool resource is needed in v1.7.0. The release is built entirely from C# 5-compatible source plus the existing embedded assets:
+
+- `src/EnvCheck.cs` — defines `EnvCheckItem`/`EnvReport`/`EnvCheck`. It uses `GetFirmwareType` P/Invoke, registry reads, PowerShell WMI for BitLocker, `Get-ScheduledTask` filtering, and `PsUtil.MountEsp` plus a real temp-file write/read/delete for the system-mode ESP test. U盘 mode calls `EnvCheck.Run(false)` and skips the ESP write.
+- `src/EnvCheckDialog.cs` — DPI-scaled read-only report dialog. The client area is 760×560 logical; all child coordinates scale with `Graphics.DpiX/96`.
+- `src/BootGuardState.cs` — tolerant key=value config reader/writer for `guard_pending`, `boot_rollback`, `guard_backup`, `guard_install_utc_ticks`, `guard_old_slot`, `guard_old_slot_created`, `guard_last_confirm`, `guard_rollback_time/reason`; also writes/consumes `auto-rollback-notice.txt`.
+- `src/RollbackTools.cs` — shared best-effort restoration: delete known project GPU values + `reg import`, ESP files copy/delete, task XML restore/remove via `schtasks`, BootOrder/BootNext restore/filter, created-slot deletion, task disable. Used by both `Installer` and `BootTask`.
+- `src/Installer.cs` — `BackupConfiguration` now stores `config.ini` and `tool\CMP30HX-Unlocker.exe` in the backup; the install write section is wrapped in try/catch and calls `RollbackFailedInstall` on failure. `WriteConfig` writes the guard fields and `boot_rollback=0`. On success it clears stale `auto-rollback-notice.txt`.
+- `src/BootTask.cs` — checks `boot_rollback`, validates `guard_pending` logs against `guard_install_utc_ticks`, marks `BOOT-GUARD CONFIRMED` or calls `PerformAutoRollback`. It uses the existing task/system privileges.
+- `src/Program.cs` — runs `EnvCheck.Run(true)`/`ValidateOrThrow` before `--install-silent` and `EnvCheck.Run(false)`/`ValidateOrThrow` before `--usb-build-silent`.
+- `src/VbiosTools.cs` — `ValidateChecksumBlocks` (three sum8 ranges) and `FindEmbeddedOptionRom` (512-byte-aligned scan with PCI/checksum checks); `NormalizeOptionRom` validates checksums for every normalized input.
+- `src/MainForm.cs` — adds header `环境自检` button, stable/full preset buttons in the feature group, `_lastEnvReport`, `_bootRollback`, preflight calls and failure dialogs, rollback notice consumption, and related enable/log text. The window height remains 844 logical px.
+
+Build commands are unchanged:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+.\dist\CMP30HX-Unlocker-AllInOne.exe --install-silent
+.\dist\CMP30HX-Unlocker-AllInOne.exe --usb-build-silent E --vbios-file C:\Temp\cmp30hx-vbios.rom
+```
+
+The repository also has a compile-time-only rollback test hook in `Installer.cs`:
+
+```csharp
+#if CMP30HX_TEST
+if (Environment.GetEnvironmentVariable("CMP30HX_TEST_FAIL_AFTER_BOOTNEXT") == "1")
+    throw new InvalidOperationException("CMP30HX_TEST injected failure after BootNext (test build only)");
+#endif
+```
+
+`build.ps1` does not define `CMP30HX_TEST`; to reproduce the test, compile the same sources with csc `/define:CMP30HX_TEST` and set the environment variable. This hook is absent from release binaries and must not be added to the normal build. Verification commands, snapshot comparisons and expected output are in [VERIFICATION.md](VERIFICATION.md).
+
+Requirements for v1.7.0 remain Windows 10/11 x64, .NET Framework 4.x, Windows PowerShell, and an administrator token. `GetFirmwareType` is available on supported Windows 10/11 builds; BitLocker WMI may be unavailable/denied on some systems, in which case the check is a warning, not a hard failure. `EnvCheckDialog` scales coordinates using the current DPI; do not remove the scaling when changing the layout.
+
+**Do not copy the community reference tool's EFI/ROM resources or decompiled code into the repository.** No license/provenance for those files was supplied. The release intentionally does not include `efi_dp_gen3.efi`, `efi_flr.efi`, `efi_guard.efi` or `stock_2e.rom`; the tested old-EFI/display-EFI assets under `assets/old` and `assets/display` remain the firmware inputs.
 
 ## USB boot/rescue builder
 

@@ -4,12 +4,12 @@ using System.Reflection;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("CMP 30HX 全功能一键解锁")]
-[assembly: AssemblyDescription("CMP 30HX (TU116) all-in-one unlock with NVAPI or built-in GPU-Z VBIOS input, pre-unlock SM/TPC mask checks and safety warnings, optional Gen3/ReBAR/24 SM/NVDEC-NVENC/DP-DVI display, system-free USB boot mode, USB boot/rescue builder, 40HX/P104 conflict detection and cleanup")]
+[assembly: AssemblyDescription("CMP 30HX (TU116) all-in-one unlock with NVAPI or built-in GPU-Z VBIOS input, environment preflight checks, stable presets, install and boot-failure auto rollback, pre-unlock SM/TPC mask checks and safety warnings, optional Gen3/ReBAR/24 SM/NVDEC-NVENC/DP-DVI display, system-free USB boot mode, USB boot/rescue builder, 40HX/P104 conflict detection and cleanup")]
 [assembly: AssemblyProduct("CMP30HX-Unlocker-AllInOne")]
 [assembly: AssemblyCompany("CMP30HX-AllInOne contributors")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 CMP30HX-AllInOne contributors")]
-[assembly: AssemblyVersion("1.6.0.0")]
-[assembly: AssemblyFileVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
 
 namespace Cmp30HxAllInOne
 {
@@ -36,6 +36,8 @@ namespace Cmp30HxAllInOne
                 {
                     try
                     {
+                        EnvReport env = EnvCheck.Run(true);
+                        EnvCheck.ValidateOrThrow(env);
                         InstallOptions opt = new InstallOptions();
                         opt.VbiosFilePath = GetOptionValue(args, "--vbios-file");
                         Installer.Install(opt, null);
@@ -61,6 +63,8 @@ namespace Cmp30HxAllInOne
                     try
                     {
                         if (args.Length < 2) throw new ArgumentException("用法: --usb-build-silent E [gen3=1,rebar=1,sm=1,media=1,display=1]");
+                        EnvReport env = EnvCheck.Run(false);
+                        EnvCheck.ValidateOrThrow(env);
                         string letterText = args[1].Trim().TrimEnd(':').Trim();
                         if (letterText.Length != 1) throw new ArgumentException("无效的 U 盘盘符: " + args[1]);
                         char letter = char.ToUpperInvariant(letterText[0]);

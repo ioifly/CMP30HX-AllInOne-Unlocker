@@ -189,6 +189,52 @@ namespace Cmp30HxAllInOne
                     vendor.ToString("X4") + ":" + device.ToString("X4") + "）。");
         }
 
+        private static void ValidateChecksumBlocks(byte[] rom)
+        {
+            for (int b = 0; b < ChecksumBlocks.Length; b += 2)
+            {
+                int start = ChecksumBlocks[b];
+                int end = ChecksumBlocks[b + 1];
+                if (start < 0 || end > rom.Length || start >= end)
+                    throw new InvalidDataException("VBIOS 校验和块边界异常。");
+                int sum = 0;
+                for (int i = start; i < end; i++) sum += rom[i];
+                if ((sum & 0xFF) != 0)
+                    throw new InvalidDataException("VBIOS 校验和块验证失败（0x" + start.ToString("X") + "..0x" + end.ToString("X") + "）。");
+            }
+        }
+
+        private static bool IsPlausibleOptionRomAt(byte[] image, int offset)
+        {
+            if (offset < 0 || offset + RomLength > image.Length) return false;
+            if (image[offset] != 0x55 || image[offset + 1] != 0xAA) return false;
+            int pcir = offset + U16(image, offset + 0x18);
+            if (pcir + 0x10 > image.Length) return false;
+            if (image[pcir] != 'P' || image[pcir + 1] != 'C' || image[pcir + 2] != 'I' || image[pcir + 3] != 'R')
+                return false;
+            return U16(image, pcir + 4) == 0x10DE && U16(image, pcir + 6) == 0x2189;
+        }
+
+        private static byte[] FindEmbeddedOptionRom(byte[] image, out int foundOffset)
+        {
+            for (int off = 0; off + RomLength <= image.Length; off += 512)
+            {
+                if (!IsPlausibleOptionRomAt(image, off)) continue;
+                byte[] candidate = new byte[RomLength];
+                Buffer.BlockCopy(image, off, candidate, 0, RomLength);
+                try
+                {
+                    ValidateCmp30HxRom(candidate);
+                    ValidateChecksumBlocks(candidate);
+                    foundOffset = off;
+                    return candidate;
+                }
+                catch { }
+            }
+            foundOffset = -1;
+            return null;
+        }
+
         public static byte[] NormalizeOptionRom(byte[] image, out string details)
         {
             if (image == null) throw new ArgumentNullException("image");
@@ -227,10 +273,24 @@ namespace Cmp30HxAllInOne
             }
             else
             {
-                throw new InvalidDataException("当前 VBIOS 镜像长度为 " + image.Length + " B；补丁器需要 30HX Option ROM 运行镜像链（" +
-                    MinimumRomLength + "–" + RomLength + " B，末尾 0xFF 填充可自动补齐）或 1,047,040 B 完整 dump。");
+                int foundOffset;
+                byte[] embedded = FindEmbeddedOptionRom(image, out foundOffset);
+                if (embedded == null)
+                {
+                    throw new InvalidDataException("当前 VBIOS 镜像长度为 " + image.Length + " B；补丁器需要 30HX Option ROM 运行镜像链（" +
+                        MinimumRomLength + "–" + RomLength + " B，末尾 0xFF 填充可自动补齐）、1,047,040 B 完整 dump，" +
+                        "或在 512 B 对齐位置包含一个通过 PCI ID 和三段校验和验证的 327,168 B 30HX Option ROM 的 GPU-Z/芯片 dump。");
+                }
+                rom = embedded;
+                ValidateCmp30HxRom(rom);
+                details = "输入为 " + image.Length + " B 文件，已在 0x" + foundOffset.ToString("X") +
+                          " 处定位到通过 PCI ID 与三段校验和的 327,168 B 30HX Option ROM。";
+                ValidateChecksumBlocks(rom);
+                return rom;
             }
             ValidateCmp30HxRom(rom);
+            ValidateChecksumBlocks(rom);
+            details += " 三段校验和通过。";
             return rom;
         }
 

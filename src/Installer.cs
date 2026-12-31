@@ -170,45 +170,80 @@ namespace Cmp30HxAllInOne
             catch (ArgumentException) { }
 
             UefiBoot.EnablePrivilege();
-            int oldSlot;
-            bool created;
-            UefiBoot.EnsureOldEntry(out oldSlot, out created);
-            AppendLog(log, "旧版解锁 EFI 启动项: Boot" + oldSlot.ToString("X4") + (created ? "（新建）" : "（复用已有）"));
-            if (UefiBoot.FindWindowsSlot() < 0)
-                throw new InvalidOperationException("未找到 Windows Boot Manager 固件启动项，无法设置安全回退。");
-
             string backup = BackupConfiguration(st, espRoot, log);
             AppendLog(log, "备份目录: " + backup);
-            SaveVbiosBuildArtifacts(backup, vbiosSource, baseOptionRom, build, fwsec,
-                displayEfiOriginal, displayEfiPatched, log);
-
-            string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
-            if (!string.Equals(self, Path.GetFullPath(AppPaths.InstalledExe), StringComparison.OrdinalIgnoreCase))
+            int oldSlot = -1;
+            bool created = false;
+            try
             {
-                File.Copy(self, AppPaths.InstalledExe, true);
-                AppendLog(log, "已安装程序到: " + AppPaths.InstalledExe);
-            }
-            else
-            {
-                AppendLog(log, "程序已在安装目录中运行: " + self);
-            }
-            CopyFile(Path.Combine(AppPaths.StagingDir, "tools", "Gen3Set.exe"), AppPaths.Gen3Exe, log);
-            CopyFile(Path.Combine(AppPaths.StagingDir, "tools", "GPU-Z.exe"), AppPaths.GpuZExe, log);
-            string licenses = Path.Combine(AppPaths.StagingDir, "licenses");
-            if (Directory.Exists(licenses))
-            {
-                Directory.CreateDirectory(Path.Combine(AppPaths.InstallDir, "licenses"));
-                foreach (string f in Directory.GetFiles(licenses)) File.Copy(f, Path.Combine(AppPaths.InstallDir, "licenses", Path.GetFileName(f)), true);
-            }
+                UefiBoot.EnsureOldEntry(out oldSlot, out created);
+                AppendLog(log, "旧版解锁 EFI 启动项: Boot" + oldSlot.ToString("X4") + (created ? "（新建）" : "（复用已有）"));
+                if (UefiBoot.FindWindowsSlot() < 0)
+                    throw new InvalidOperationException("未找到 Windows Boot Manager 固件启动项，无法设置安全回退。");
 
-            DeployEsp(espRoot, opt, oldEfi, displayEfi, log);
-            ApplyRegistry(st.ClassKey, overrideRom, opt, log);
-            PsUtil.InstallTasks(AppPaths.InstalledExe, AppPaths.Gen3Exe, opt.Gen3, log);
-            WriteConfig(opt, oldSlot, created, build.OptionRomSha256, build.OutputSha256);
+                SaveVbiosBuildArtifacts(backup, vbiosSource, baseOptionRom, build, fwsec,
+                    displayEfiOriginal, displayEfiPatched, log);
 
-            UefiBoot.SetBootNext(oldSlot);
-            AppendLog(log, "已挂载一次性 BootNext=Boot" + oldSlot.ToString("X4") + "；重启后生效。");
-            AppendLog(log, "========== 部署完成 ==========");
+                string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
+                if (!string.Equals(self, Path.GetFullPath(AppPaths.InstalledExe), StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Copy(self, AppPaths.InstalledExe, true);
+                    AppendLog(log, "已安装程序到: " + AppPaths.InstalledExe);
+                }
+                else
+                {
+                    AppendLog(log, "程序已在安装目录中运行: " + self);
+                }
+                CopyFile(Path.Combine(AppPaths.StagingDir, "tools", "Gen3Set.exe"), AppPaths.Gen3Exe, log);
+                CopyFile(Path.Combine(AppPaths.StagingDir, "tools", "GPU-Z.exe"), AppPaths.GpuZExe, log);
+                string licenses = Path.Combine(AppPaths.StagingDir, "licenses");
+                if (Directory.Exists(licenses))
+                {
+                    Directory.CreateDirectory(Path.Combine(AppPaths.InstallDir, "licenses"));
+                    foreach (string f in Directory.GetFiles(licenses)) File.Copy(f, Path.Combine(AppPaths.InstallDir, "licenses", Path.GetFileName(f)), true);
+                }
+
+                DeployEsp(espRoot, opt, oldEfi, displayEfi, log);
+                ApplyRegistry(st.ClassKey, overrideRom, opt, log);
+                PsUtil.InstallTasks(AppPaths.InstalledExe, AppPaths.Gen3Exe, opt.Gen3, log);
+                WriteConfig(opt, oldSlot, created, build.OptionRomSha256, build.OutputSha256, backup);
+
+                UefiBoot.SetBootNext(oldSlot);
+                AppendLog(log, "已挂载一次性 BootNext=Boot" + oldSlot.ToString("X4") + "；重启后生效。");
+                try
+                {
+                    if (File.Exists(AppPaths.RollbackNoticeFile)) File.Delete(AppPaths.RollbackNoticeFile);
+                }
+                catch { }
+                AppendLog(log, "启动守卫: 首次重启若未完成 Windows 握手，会自动恢复显示注册表快照、移除解锁启动项并切回 Windows（详见 boot-task.log）。");
+#if CMP30HX_TEST
+                if (Environment.GetEnvironmentVariable("CMP30HX_TEST_FAIL_AFTER_BOOTNEXT") == "1")
+                    throw new InvalidOperationException("CMP30HX_TEST injected failure after BootNext (test build only)");
+#endif
+                AppendLog(log, "========== 部署完成 ==========");
+            }
+            catch (Exception ex)
+            {
+                AppendLog(log, "部署失败，正在按安装前快照自动回滚: " + ex.Message);
+                bool rollbackComplete = false;
+                try
+                {
+                    RollbackFailedInstall(backup, espRoot, oldSlot, created, log);
+                    rollbackComplete = true;
+                }
+                catch (Exception rollbackEx)
+                {
+                    AppendLog(log, "自动回滚异常: " + rollbackEx);
+                }
+                try
+                {
+                    if (Directory.Exists(AppPaths.StagingDir)) Directory.Delete(AppPaths.StagingDir, true);
+                }
+                catch { }
+                throw new InvalidOperationException(
+                    "部署失败，已" + (rollbackComplete ? "按安装前快照回滚" : "尝试回滚但出现异常，请检查日志并执行“卸载 / 清理”") +
+                    "。原始原因：" + ex.Message, ex);
+            }
             try
             {
                 if (Directory.Exists(AppPaths.StagingDir))
@@ -310,6 +345,22 @@ namespace Cmp30HxAllInOne
                     "classkey=" + st.ClassKey + "\r\nesp=" + espRoot + "\r\n", Utf8NoBom);
             }
             catch { }
+            try
+            {
+                if (File.Exists(AppPaths.ConfigFile))
+                    File.Copy(AppPaths.ConfigFile, Path.Combine(backup, "config.ini"), true);
+            }
+            catch (Exception ex) { AppendLog(log, "旧 config.ini 备份提示: " + ex.Message); }
+            try
+            {
+                if (File.Exists(AppPaths.InstalledExe))
+                {
+                    string toolDir = Path.Combine(backup, "tool");
+                    Directory.CreateDirectory(toolDir);
+                    File.Copy(AppPaths.InstalledExe, Path.Combine(toolDir, "CMP30HX-Unlocker.exe"), true);
+                }
+            }
+            catch (Exception ex) { AppendLog(log, "旧安装程序备份提示: " + ex.Message); }
             return backup;
         }
 
@@ -410,7 +461,7 @@ namespace Cmp30HxAllInOne
             }
         }
 
-        private static void WriteConfig(InstallOptions opt, int oldSlot, bool created, string vbiosBaseSha256, string vbiosOverrideSha256)
+        private static void WriteConfig(InstallOptions opt, int oldSlot, bool created, string vbiosBaseSha256, string vbiosOverrideSha256, string backup)
         {
             string text = "# CMP30HX All-in-One configuration\r\n" +
                           "version=" + AppPaths.AppVersion + "\r\n" +
@@ -426,6 +477,12 @@ namespace Cmp30HxAllInOne
                           (string.IsNullOrEmpty(opt.VbiosFilePath) ? "" : "vbios_source_file=" + opt.VbiosFilePath.Replace("\r", "").Replace("\n", "") + "\r\n") +
                           "vbios_base_sha256=" + vbiosBaseSha256 + "\r\n" +
                           "vbios_override_sha256=" + vbiosOverrideSha256 + "\r\n" +
+                          "boot_rollback=0\r\n" +
+                          "guard_pending=1\r\n" +
+                          "guard_backup=" + (backup ?? "").Replace("\r", "").Replace("\n", "") + "\r\n" +
+                          "guard_install_utc_ticks=" + DateTime.UtcNow.Ticks + "\r\n" +
+                          "guard_old_slot=" + oldSlot.ToString("X4") + "\r\n" +
+                          "guard_old_slot_created=" + (created ? 1 : 0) + "\r\n" +
                           "install_time=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n";
             WriteText(AppPaths.ConfigFile, text);
         }
@@ -459,6 +516,79 @@ namespace Cmp30HxAllInOne
             {
                 AppendLog(log, "VBIOS 重建产物备份失败（不影响部署）: " + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Best-effort rollback for a failure after BackupConfiguration was captured.
+        /// The full backup directory, install log and VBIOS build artifacts are kept
+        /// for diagnosis; this restores the registry, ESP files, tasks, boot variables,
+        /// previous config and previous installed exe so boot behavior returns to the
+        /// pre-install state.
+        /// </summary>
+        private static void RollbackFailedInstall(string backup, string espRoot, int oldSlot, bool created, Action<string> log)
+        {
+            Action<string> rbLog = delegate(string message) { AppendLog(log, message); };
+            AppendLog(log, "自动回滚: 配置快照=" + backup);
+            try
+            {
+                bool regOk = RollbackTools.RestoreGpuRegistryFromBackup(backup, rbLog);
+                AppendLog(log, "自动回滚: GPU 注册表恢复=" + regOk);
+            }
+            catch (Exception ex) { AppendLog(log, "自动回滚: GPU 注册表异常: " + ex.Message); }
+
+            try { RollbackTools.RestoreEspFromBackup(espRoot, backup, rbLog); }
+            catch (Exception ex) { AppendLog(log, "自动回滚: ESP 恢复异常: " + ex.Message); }
+
+            try { RollbackTools.RestoreTasksFromBackup(backup, rbLog); }
+            catch (Exception ex) { AppendLog(log, "自动回滚: 任务恢复异常: " + ex.Message); }
+
+            try
+            {
+                RollbackTools.RestoreBootVarsFromBackup(backup, rbLog);
+                BootGuardInfo info = new BootGuardInfo();
+                info.OldSlot = oldSlot;
+                info.OldSlotCreated = created;
+                RollbackTools.DeleteBootSlotIfCreated(info, rbLog);
+            }
+            catch (Exception ex) { AppendLog(log, "自动回滚: BootOrder/BootNext 恢复异常: " + ex.Message); }
+
+            try
+            {
+                string backupConfig = Path.Combine(backup, "config.ini");
+                if (File.Exists(backupConfig))
+                {
+                    File.Copy(backupConfig, AppPaths.ConfigFile, true);
+                    AppendLog(log, "自动回滚: 已恢复安装前的 config.ini。");
+                }
+                else if (File.Exists(AppPaths.ConfigFile))
+                {
+                    File.Delete(AppPaths.ConfigFile);
+                    AppendLog(log, "自动回滚: 安装前没有 config.ini，已删除本次新建的配置。");
+                }
+            }
+            catch (Exception ex) { AppendLog(log, "自动回滚: config.ini 恢复异常: " + ex.Message); }
+
+            try
+            {
+                string backupTool = Path.Combine(backup, "tool", "CMP30HX-Unlocker.exe");
+                if (File.Exists(backupTool))
+                {
+                    File.Copy(backupTool, AppPaths.InstalledExe, true);
+                    AppendLog(log, "自动回滚: 已恢复安装前的已安装程序副本。");
+                }
+                else if (File.Exists(AppPaths.InstalledExe))
+                {
+                    try
+                    {
+                        File.Delete(AppPaths.InstalledExe);
+                        AppendLog(log, "自动回滚: 安装前没有已安装副本，已删除本次新建的程序副本。");
+                    }
+                    catch (Exception ex) { AppendLog(log, "自动回滚: 无法删除新建的程序副本（可能正在运行）: " + ex.Message); }
+                }
+            }
+            catch (Exception ex) { AppendLog(log, "自动回滚: 已安装程序副本恢复异常: " + ex.Message); }
+
+            AppendLog(log, "自动回滚: 已完成（安装目录内日志与备份保留，ESP/注册表/任务/启动变量已尽力恢复）。");
         }
 
         public static void Uninstall(Action<string> log)

@@ -1,6 +1,6 @@
 # CMP 30HX 全功能一键解锁 (CMP 30HX All-in-One Unlocker)
 
-面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署；v1.2.0 起可在 GUI 中制作 U 盘启动/救援盘；v1.3.0 起可检测 40HX/P104 解锁软件残留并清除/还原冲突，卸载会清除本项目的全部文件和系统改动；v1.4.0 起 24 SM、视频编解码和显示输出也改为可独立取消；v1.4.1 起在开核和显示输出解锁前加入核心屏蔽检测与硬件安全警告；v1.5.0 起“部署方式”可选 **U 盘启动**，一键只写 U 盘、不改本机系统；v1.6.0 起 VBIOS 来源可选 **NVAPI 自动读取** 或 **内置 GPU-Z 导出的 VBIOS 文件**。
+面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署；v1.2.0 起可在 GUI 中制作 U 盘启动/救援盘；v1.3.0 起可检测 40HX/P104 解锁软件残留并清除/还原冲突，卸载会清除本项目的全部文件和系统改动；v1.4.0 起 24 SM、视频编解码和显示输出也改为可独立取消；v1.4.1 起在开核和显示输出解锁前加入核心屏蔽检测与硬件安全警告；v1.5.0 起“部署方式”可选 **U 盘启动**，一键只写 U 盘、不改本机系统；v1.6.0 起 VBIOS 来源可选 **NVAPI 自动读取** 或 **内置 GPU-Z 导出的 VBIOS 文件**；v1.7.0 起加入环境自检、稳定预设、安装失败事务回滚和首次启动失败自动恢复。
 
 v1.5.0 的 **U 盘启动模式** 把一键部署的目标分为“本机系统”与“U 盘启动”：选择 U 盘启动后，主按钮变为“一键写入 U 盘启动”，只格式化并写入所选 U 盘。构建过程不写内部 ESP、GPU 注册表 profile/vbios、计划任务、固件启动项、BootOrder/BootNext 或本机安装目录，日志只写入 U 盘 `Tools\usb-build.log`。U 盘显示 EFI 使用独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI`，与内部的 `\EFI\30HX\BOOTX64.EFI` 分离，避免 U 盘插入时被旧 EFI 的跨卷 chain-target 匹配劫持。实测纯 U 盘启动进入 Windows 后可保持 **24 SM 与 8 GiB ReBAR**；**显示输出与 Gen3 依赖 Windows 系统 profile，纯 U 盘模式下不生效**，需要这两项时请使用“安装到本机系统”。
 
@@ -14,6 +14,8 @@ v1.5.0 也修复了卸载时固件启动项清理不彻底的问题：除了删�
 
 v1.6.0 的 **VBIOS 提取方案** 在默认 NVAPI 自动读取之外增加“**使用内置 GPU-Z 导出的 VBIOS 文件**”：主界面可运行内嵌的 GPU-Z 2.69.0，用户在 GPU-Z 中点击相机/Save BIOS 保存 `.rom` 后，回到本工具选择该文件并校验（PCI ID `10DE:2189`、30HX Option ROM 布局、PADCTL 站点、FWSEC 元数据）；校验通过后，系统部署与 U 盘构建都使用该文件，走与 NVAPI 相同的显示覆盖/显示 EFI 重建和部署流程。GPU-Z 2.69 没有可用的自动保存命令行，因此导出这一步由用户在其界面中完成；工具不会自动操作 GPU-Z 或刷写显卡。
 
+v1.7.0 的 **安全加固** 参考了社区 SafeFix 工具的安全流程并独立实现，没有复制其代码或内嵌 EFI：主界面新增“环境自检”和“稳定预设（不开核）”，系统安装前会实际检查 UEFI、Secure Boot、BitLocker、CMP 30HX、旧调速任务及 ESP 真实读写（U 盘模式只读检查，不写内部 ESP）；安装过程在中途失败时会按安装前快照自动恢复 GPU 注册表、ESP、计划任务、BootOrder/BootNext、配置和已安装程序；首次重启若没有完成有效的显示 EFI→Windows 握手，启动任务会自动恢复显示注册表快照、从 BootOrder 移除项目项、切回 Windows 启动并停用 Gen3 任务，同时留下可查看的通知与日志。VBIOS 输入还新增三段校验和验证，并可从任意 512 B 对齐的芯片 dump 中定位有效的 30HX Option ROM。
+
 **v1.1.0 起不再检查、也不使用固定的 VBIOS 版本/覆盖文件**：安装时通过 `NvAPI_GPU_GetVbiosImage` 从当前显卡提取正在运行的 VBIOS 镜像，用该镜像重建显示 VBIOS 覆盖，并从同一镜像提取 FWSEC 写入显示 EFI。原厂运行镜像链可能比完整 Option ROM 少末尾 0xFF 填充（本机实测 326,656 B）；v1.1.1 会自动补齐到 327,168 B。整个过程不刷写 SPI/VBIOS、不写 OTP。
 
 仓库：<https://github.com/ioifly/CMP30HX-AllInOne-Unlocker>  
@@ -21,21 +23,34 @@ v1.6.0 的 **VBIOS 提取方案** 在默认 NVAPI 自动读取之外增加“**�
 
 > 社区实验项目，与 NVIDIA、ASUS、TechPowerUp 无关联。解锁方式是不刷写 SPI/VBIOS、不写 OTP 的易失式 fuse-shadow 解锁，但仍有硬件/驱动/保修及使用条款风险，请阅读文末免责声明。
 
-![界面预览（v1.6.0：系统部署全开状态，VBIOS 提取方案已选择并校验 GPU-Z 导出的 cmp30hx-vbios.rom）](docs/images/screenshot.png)
+![界面预览（v1.7.0：系统部署全开状态，含“环境自检”和稳定/全功能预设，VBIOS 已验证 GPU-Z 导出的 cmp30hx-vbios.rom）](docs/images/screenshot.png)
 
-![本机已安装系统解锁时选择 U 盘启动模式的红色警告（v1.6.0：U 盘模式不会移除现有系统部署）](docs/images/usb-installed-warning.png)
+![稳定预设（v1.7.0：关闭 24 SM 开核与视频 fuse，保留 DP/DVI 显示、Gen3 x16 和 ReBAR）](docs/images/stable-preset.png)
+
+![环境自检（v1.7.0：UEFI、Secure Boot、BitLocker、显卡、旧调速任务和 ESP 真实读写测试均通过）](docs/images/env-check.png)
+
+![本机已安装系统解锁时选择 U 盘启动模式的红色警告（v1.7.0：U 盘模式不会移除现有系统部署）](docs/images/usb-installed-warning.png)
 
 ![制作 U 盘启动盘的确认对话框（v1.5.0；只写 U 盘，不写内部 ESP/注册表/任务/固件启动项）](docs/images/usb-dialog.png)
 
-![三个功能可独立取消的勾选示例（v1.6.0 界面；上方运行状态仍为当前已部署的全开状态，勾选变化在重新部署后生效）](docs/images/options.png)
+![功能可独立取消的勾选示例（v1.7.0 界面；上方运行状态仍为当前已部署的全开状态，勾选变化在重新部署后生效）](docs/images/options.png)
 
 ![40HX / P104 解锁软件冲突检测（本机实际扫描结果：仅发现 P104Unlock 的 PSeriesUnlockNative 状态备份）](docs/images/conflict.png)
 
 ## 当前版本
 
-- 版本：**v1.6.0**
+- 版本：**v1.7.0**
 - 单文件：`CMP30HX-Unlocker-AllInOne.exe`
 - 图形界面：中文 WinForms（Windows 自带 .NET Framework 4.x / PowerShell）
+- v1.7.0 变更：
+  - 新增“环境自检”按钮和部署前自动自检：管理员权限、UEFI 启动、Secure Boot、CMP 30HX（`10DE:2189`）、BitLocker 状态、常见 40HX/P104 旧调速任务；系统模式会真实写入、读回并删除一个唯一的 ESP 临时文件（U 盘模式只读，不写 ESP）。
+  - 新增“稳定预设（不开核）”和“全功能预设（开核）”快捷按钮；稳定预设只保留 DP/DVI 显示、Gen3 x16 和 8 GiB ReBAR，关闭 24 SM 开核与 NVDEC/NVENC fuse 解锁。默认全选状态保持不变，界面会根据操作者选择明确显示勾选项。
+  - 系统安装改为事务式：部署前先备份，任一后续步骤失败时自动恢复安装前 GPU 类注册表、ESP 管理文件、计划任务、BootOrder/BootNext、`config.ini` 和已安装程序副本；安装日志、VBIOS 构建产物和备份目录保留用于排查。
+  - 新增首次启动失败保护：安装成功后写入 `guard_pending=1` 和安装时间戳。Windows 启动任务确认本次显示 EFI 日志确实在安装后生成且包含 `HANDOFF_READY` 后清除标记；若首次重启未完成 Windows 握手，则自动恢复 GPU 显示/RM 注册表快照、从 BootOrder 移除 CMP30HX 项目项、设置回退 Windows Boot Manager、禁用 `CMP30HX-Gen3Speed`，设置 `boot_rollback=1` 并生成 `auto-rollback-notice.txt`。主界面会显示红色回滚提示和一次性通知。
+  - VBIOS 校验新增三个校验和块的验证（覆盖 Option ROM 原厂输入、完整 dump、运行镜像链和已覆盖镜像）；若文件不是固定长度格式，还会按 512 B 对齐扫描并定位通过 PCI ID 与三段校验和的 327,168 B 30HX Option ROM，因此可接受更多 GPU-Z/芯片 dump 布局。
+  - 命令行 `--install-silent` 与 `--usb-build-silent` 在写入前执行环境自检；失败则不进入后续流程。U 盘命令行的自检不写内部 ESP。
+  - 本版不新增或修改 EFI/VBIOS 固件载荷；仍使用既有旧版解锁 EFI、显示 EFI、FWSEC 和显示覆盖算法；底层解锁链的行为不变，但备份/安装/启动失败回退更完整。
+  - 实测：环境自检、ESP 真实写入/删除、首次启动守卫成功确认、模拟首次启动失败自动回滚、模拟安装中途失败后与安装前快照完全一致、VBIOS 校验和对齐扫描、v1.7.0 临时 VHD U 盘构建均通过；最终本机保持 v1.7.0 全开系统部署（NVAPI 来源）。
 - v1.6.0 变更：
   - 新增“VBIOS 提取方案”设置组：默认 **自动读取（NVAPI 当前运行镜像）**，也可以选择 **使用 GPU-Z 导出的 VBIOS 文件**；
   - 新增“运行内置 GPU-Z 提取...”按钮：从内嵌资源释放 GPU-Z 2.69.0 到 `%TEMP%\CMP30HX-Unlocker-GPUZ\GPU-Z.exe`（未安装系统部署时也可用）并启动；工具不会自动点击 GPU-Z 界面，也不会刷写显卡；
@@ -98,7 +113,10 @@ v1.6.0 的 **VBIOS 提取方案** 在默认 NVAPI 自动读取之外增加“**�
 
 | 功能 | 默认 | 说明 |
 |---|---|---|
-| VBIOS 来源 | NVAPI 自动读取（可选 GPU-Z 导出文件） | v1.6.0 新增；默认读取当前运行镜像，也可运行内置 GPU-Z 导出 `.rom` 后选择该文件；校验 PCI ID/PADCTL/FWSEC 后用于系统部署或 U 盘构建；GPU-Z 需用户手动保存 |
+| 环境自检（v1.7.0） | GUI 按钮 + 部署前自动执行 | 检查管理员、UEFI、Secure Boot、CMP 30HX、BitLocker、常见旧调速任务；系统模式下真实写入/读回/删除 ESP 临时文件；失败时阻止部署，提醒项需在确认框中知悉 |
+| 稳定 / 全功能预设（v1.7.0） | 可选按钮（默认勾选仍为五项全开） | 稳定预设关闭 24 SM 开核与视频 fuse，只保留 DP/DVI 显示、Gen3 x16 和 ReBAR；全功能预设恢复五项全开 |
+| 安装 / 首次启动失败自动回滚（v1.7.0） | 自动 | 安装中途失败恢复安装前 GPU 注册表、ESP、任务、BootOrder/BootNext、config 和已安装程序；安装后首次重启无有效 Windows 握手时恢复显示注册表、移除 BootOrder 中 CMP30HX 项、切回 Windows 并禁用 Gen3 任务 |
+| VBIOS 来源 | NVAPI 自动读取（可选 GPU-Z 导出文件） | v1.6.0 新增；默认读取当前运行镜像，也可运行内置 GPU-Z 导出 `.rom` 后选择该文件；校验长度/布局、PCI ID、PADCTL、FWSEC 和三段校验和；v1.7.0 起支持在任意 512 B 对齐的芯片 dump 中定位有效的 327,168 B 30HX Option ROM；GPU-Z 需用户手动保存 |
 | PCIe Gen3 x16 | 开（可取消） | 旧版解锁 EFI + Windows 启动任务 `CMP30HX-Gen3Speed` |
 | 8 GiB ReBAR | 开（可取消） | 旧版解锁 EFI 放置 8 GiB BAR1 |
 | 24 SM 开核（TPC 动态） | 可取消（默认开） | 旧 EFI 的 TPC marker + 显示 EFI fuse 阶段；显示 EFI 读取 `\EFI\30HX\FEATURES.CFG` 的 `TPC` 开关。关闭后恢复原厂 SM 数（本机 22 SM）；v1.4.1 起启用前会检测当前 SM 数/EFI 屏蔽掩码并弹出显卡损毁风险确认；纯 U 盘启动实测 24 SM 可在 Windows 内保持 |
@@ -150,7 +168,77 @@ v1.6.0 的 **VBIOS 提取方案** 在默认 NVAPI 自动读取之外增加“**�
 
 两个确认框都使用“是/否”，**默认焦点在“否(N)”**；选择“否”或关闭对话框会停止本次安装/U 盘制作，不写入任何文件。确认或取消都会在界面日志中记录。命令行 `--install-silent` 没有交互界面：它仍会执行检测并把检测结果、损害警告和清洁警告写入 `install.log`，但**不会等待人工确认**，使用者需自行确保已阅读并接受风险。`--usb-build-silent` 同样不弹出确认框，检测结果和警告写入 U 盘 `Tools\usb-build.log`。
 
+## 环境自检、稳定预设与自动回滚（v1.7.0）
+
+### 环境自检
+
+主界面右上角新增 **环境自检** 按钮；系统安装和 U 盘制作开始前也会自动执行同一套自检。自检项目：
+
+1. **管理员权限**：本 GUI 需要以管理员运行。
+2. **UEFI 启动**：当前 Windows 必须是 UEFI 启动；Legacy/CSM 不支持。
+3. **Secure Boot**：从注册表读取状态；开启时禁止部署。
+4. **CMP 30HX**：检查 `10DE:2189` 的显示类注册表键。
+5. **BitLocker**：查询系统盘保护/转换状态；已开启或正在转换时会提醒可能要求 48 位恢复密钥，并建议先暂停保护或确认密钥已备份。本工具**不会自动暂停 BitLocker**。
+6. **旧调速/解锁任务**：检查 `40HX`、`P104`、`P2UNLOCK`、`PSeries` 等名称的已启用任务并提醒；本版**不会自动暂停或删除**第三方任务，请在“冲突检测”中自行处理。
+7. **ESP 实际读写测试（仅系统模式）**：挂载 ESP，在 `\EFI\` 写入一个唯一的 `cmp30hx_envcheck_*.tmp`，读回校验后删除；同时检查 ESP 剩余空间是否至少 64 MB。测试失败会阻止系统部署。U 盘模式只做只读检查，明确不写内部 ESP。
+
+![环境自检对话框（v1.7.0，本机实测全部通过；ESP 真实写入后已删除）](docs/images/env-check.png)
+
+自检发现“未通过”项时会弹出详细列表并停止部署；只有“提醒”项时继续，并在部署确认框中再次汇总。命令行 `--install-silent` 会执行包含 ESP 写入测试的自检；`--usb-build-silent` 执行只读自检。U 盘 GUI 模式在选定目标盘之后、格式化之前执行只读自检。
+
+### 稳定预设
+
+“解锁功能”区域新增两个快捷按钮：
+
+- **稳定预设（不开核）**：开启 DP/DVI 显示输出、PCIe Gen3 x16 和 8 GiB ReBAR；关闭 24 SM 开核与 NVDEC/NVENC fuse 解锁。适合主要目的是点亮显示器、需要较低风险的场景。
+- **全功能预设（开核）**：五项全部开启，仍会进入开核前核心屏蔽检测和损毁风险确认。
+
+![稳定预设（关闭 24 SM 开核与视频 fuse，保留显示、Gen3 和 ReBAR）](docs/images/stable-preset.png)
+
+预设只改变界面勾选，不会自动部署；默认启动状态仍是五项全开，以保持历史行为。已部署的配置会在启动时读入 `config.ini`；点击预设后可以继续单独调整任意复选框。
+
+### 安装失败事务回滚
+
+从 v1.7.0 起，`Installer.Install` 在写入前先创建安装备份（GPU 类注册表导出、ESP 管理文件、计划任务 XML、`BootOrder.bin`/`BootNext.bin`、VBIOS 构建产物，以及旧 `config.ini`、旧已安装程序副本）。`EnsureOldEntry` 之后的安装写入被包在事务中；任一后续步骤失败时自动执行：
+
+1. 清除并恢复安装前 GPU 显示/RM 注册表值（先删项目写入的 17 个值与 `vbios`，再 `reg import` 快照，确保“原快照中不存在”的值不会残留）；
+2. 按备份恢复 ESP 管理文件，删除安装前不存在的新文件；
+3. 恢复四个计划任务的旧 XML；安装前不存在的任务会被移除，安装前禁用的任务按备份 XML 恢复；
+4. 恢复原始 `BootOrder`/`BootNext`，并删除本次新建的 `BootXXXX` 项目条目；
+5. 恢复旧 `config.ini` 与旧已安装程序副本；首次安装失败时删除新建配置和程序副本（若程序正在运行无法删除，会保留并记录）；
+6. 保留安装目录内的日志、VBIOS 构建产物和备份用于排错，然后向 GUI/命令行抛出“已按安装前快照回滚”的错误。
+
+事务回滚是**进程内 best-effort**：如果回滚过程中再次遇到权限、安全软件或磁盘错误，程序会记录失败项并提示使用“卸载 / 清理”。
+
+### 首次启动失败自动回滚
+
+v1.7.0 在正常安装后给 `config.ini` 写入 `guard_pending=1`、`guard_install_utc_ticks=<安装UTC时间>`、`guard_backup=<本次安装备份目录>`、`guard_old_slot`/`guard_old_slot_created`。首次重启时：
+
+- 系统正常进入 Windows 后，`CMP30HX-ChainBootNext` 仍检查最近的显示 EFI 日志是否包含 `HANDOFF_READY`、时间是否新鲜，并额外要求该日志是在本次安装**之后**写入；确认成功后设置 `guard_pending=0`、`boot_rollback=0` 并记录 `guard_last_confirm`。
+- 若本次启动没有产生安装后的有效 `HANDOFF_READY` 日志（例如链卡死、无法进入 Windows 或显示 EFI 未执行），启动任务将其视为首次启动失败，自动执行：
+  - 从 `guard_backup` 恢复安装前 GPU 显示/RM 注册表（同样先删除项目值再导入）；
+  - 恢复备份中的启动变量，然后从 `BootOrder` 中移除所有描述含 `CMP30HX` 的项目项，保留 Windows Boot Manager；
+  - 设置 `BootNext=Windows Boot Manager`；
+  - 禁用 `CMP30HX-Gen3Speed` 任务（保留 `CMP30HX-ChainBootNext` 作为后续回退保护）；
+  - 设置 `boot_rollback=1`，写入 `boot-task.log` 和 `auto-rollback-notice.txt`；
+  - 安装目录、日志和备份保留，供重新部署或“卸载 / 清理”。之后每次启动 `ChainBootNext` 检测到 `boot_rollback=1` 时只维持 Windows 回退，不再重新挂载解锁链。
+- 下次打开本工具时，`auto-rollback-notice.txt` 会以对话框显示；主界面“本机状态”用红色文字提示“已自动回滚显示注册表并停止解锁链”。重新部署会覆盖 `boot_rollback=0` 并重新开始首次启动保护流程。
+
+**边界**：该保护针对“安装后首次重启的 Windows 握手”。如果 Windows 已成功进入但驱动运行期出现 Code 43、花屏或掉卡，或后续某次启动才失败，本版不会自动触发首次启动回滚；请查看 `install.log`/`boot-task.log`，用“卸载 / 清理”恢复或重新部署。该机制不是完整系统备份，也不会自动修复硬件、驱动或显示接口问题。
+
 ## 本机验证摘要
+
+**2026-12-31 v1.7.0 环境自检、稳定预设与自动回滚验证（本机系统部署 + 临时 VHD U 盘构建）**：
+
+- **最终构建与安装副本**：29,303,808 B，`FileVersion 1.7.0.0`，SHA-256 `9202CB1B225F3A33B8169B4B852F180BA8E2B2A7E4407A65A7A966E555973119`；安装副本哈希相同。最终安装为默认 NVAPI 来源、五项全开、`boot_rollback=0`、`guard_pending=0`。最终重启（启动时间 `2026-12-31 13:36:44`）后 `guard_last_confirm=2026-12-31 13:37:13`；CUDA **24 SM**、显示 **Enabled/Yes**、BAR1 **8192 MiB**、Gen3 **active x16**；`CMP30HX-ChainBootNext` 与 `CMP30HX-Gen3Speed` 均 Ready/SYSTEM，无 `TEMP-*` 任务。本版未改动 EFI/VBIOS 固件资产。
+- **环境自检**：管理员权限、UEFI、Secure Boot、CMP 30HX、BitLocker、旧调速任务和 ESP 真实写入/读回/删除测试全部通过；自检后无 `cmp30hx_envcheck_*.tmp` 残留文件。对话框截图见 [docs/images/env-check.png](docs/images/env-check.png)。非管理员探针会把管理员权限、BitLocker WMI 和 ESP 写入标为未通过，正式 GUI 通过管理员清单运行。
+- **稳定预设 UI**：通过真实 `MainForm` 测试程序验证：稳定预设把 Gen3/ReBAR/显示保持为开、24 SM 与视频改为关；全功能预设恢复五项全开；环境自检、预设按钮、VBIOS 文件来源和 U 盘模式均正常显示。截图见 [docs/images/stable-preset.png](docs/images/stable-preset.png)。
+- **首次启动守卫成功路径**：分别用安装后的首次重启和最终候选重启验证：`boot-task.log` 写入 `BOOT-GUARD CONFIRMED`，`guard_pending` 从 1 变 0，未生成回滚通知，链继续由 `BootNext=Boot0000` 启动。
+- **模拟首次启动失败**：用测试脚本临时把 `guard_install_utc_ticks` 设为未来时间并设置 `guard_pending=1`，运行 `--boot-task`。日志/配置显示执行了：删除并恢复 17 个 RM 值和 `vbios`、`reg import` 退出 0、恢复 `BootOrder`/`BootNext`、从 BootOrder 移除 CMP30HX 项、`BootNext=Windows Boot Manager`、`CMP30HX-Gen3Speed` 被禁用、`boot_rollback=1`、生成通知。之后重新安装 v1.7.0 恢复。`CMP30HX-ChainBootNext` 保留并继续维持 Windows 回退。
+- **安装失败事务回滚**：使用**仅测试构建**（编译时定义 `CMP30HX_TEST`，正式构建不包含该分支）在 `SetBootNext` 后注入异常。安装器返回失败并自动回滚。安装前后对配置哈希、已安装程序哈希、ESP 管理文件哈希、任务状态、GPU 注册表值（`vbios`/`RMPcieLinkSpeed` 等）、BootOrder/BootNext 做快照对比，**无差异**；日志与备份目录保留。测试用环境变量在正式 exe 中不存在对应测试分支。
+- **VBIOS 校验增强**：327,168 B 原厂 Option ROM、1,047,040 B 完整 dump、预先覆盖的 `585ecb87…` 输出镜像、社区 `.2e` 原厂镜像（`f821ef96…` → 输出 `0b810fad…`）均通过三段校验和；在 328,704 B 文件偏移 `0x400` 放置原厂 Option ROM 也能定位并重建出 `585ecb87…`；故意翻转一个字节的 Option ROM 被三段校验和检查拒绝。
+- **U 盘构建回归**：v1.7.0 源码在 512 MB 临时 VHD（FAT32，卷标 `GPUZTEST`）上完成只读环境自检和 GPU-Z 文件来源构建，`harness exit=0`、`bcdboot exit=0`、校验通过；U 盘仍使用独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI`，`\EFI\30HX\BOOTX64.EFI` 不存在，未写内部 ESP。
+- **限制**：当前机器没有实体 U 盘（仅 C:/D: 卷），v1.7.0 未做实体 U 盘构建/启动；此前 v1.5.0 的实体 16 GB U 盘启动验证仍然有效。未进行 BitLocker 已开启场景的实机测试（本机未启用），未做真实硬件损坏试验，未测试其他主板/显卡。自动回滚只覆盖安装后首次 Windows 握手失败；运行期 Code 43、花屏、后续启动失败不做自动修复。旧调速任务只提醒，不自动暂停。
 
 **2026-12-31 v1.6.0 内置 GPU-Z VBIOS 来源验证（系统部署 + 临时 VHD U 盘构建）**：
 
@@ -250,7 +338,7 @@ v1.6.0 的 **VBIOS 提取方案** 在默认 NVAPI 自动读取之外增加“**�
 1. Windows 10/11 x64，UEFI 启动。
 2. **Secure Boot 必须关闭**（旧版解锁 EFI 和显示 EFI 未做受信签名）。
 3. 已安装可用的 CMP 30HX 驱动；**不检查/限制驱动版本**。默认 NVAPI 来源要求驱动提供 `NvAPI_GPU_GetVbiosImage` 接口（本机 621.72 验证）；选择 GPU-Z 导出的 VBIOS 文件时，构建不再依赖该接口读取 VBIOS，但设备检测、驱动状态和系统部署/U 盘制作的其他步骤仍需可用驱动。本工具不安装或修改驱动。
-4. **不要求固定的 VBIOS 版本**。默认来源读取当前运行中的 VBIOS 镜像，v1.6.0 也可使用 GPU-Z 导出的 VBIOS 文件；输入需符合本补丁的 30HX TU116 布局（0x4E000–0x4FE00 B 的运行镜像链，缺失的末尾 0xFF 填充会自动补齐为 327,168 B；或 327,168 B Option ROM；或 1,047,040 B 完整 dump），FWSEC 需为 40,432 B 且元数据与显示 EFI 兼容。当前仅 ASUS CMP 30HX `90.16.58.00.21` 经过实机验证；其他 30HX VBIOS 版本属于实验性支持，布局/FWSEC 不匹配时会在写入系统前中止。
+4. **不要求固定的 VBIOS 版本**。默认来源读取当前运行中的 VBIOS 镜像，v1.6.0 起也可使用 GPU-Z 导出的 VBIOS 文件；输入需符合本补丁的 30HX TU116 布局（0x4E000–0x4FE00 B 的运行镜像链，缺失的末尾 0xFF 填充会自动补齐为 327,168 B；或 327,168 B Option ROM；或 1,047,040 B 完整 dump；或任意 512 B 对齐位置包含有效 327,168 B 30HX Option ROM 的芯片 dump），通过三段校验和验证，FWSEC 需为 40,432 B 且元数据与显示 EFI 兼容。当前仅 ASUS CMP 30HX `90.16.58.00.21` 经过实机验证；其他 30HX VBIOS 版本属于实验性支持，布局/FWSEC 不匹配时会在写入系统前中止。
 5. **建议先接 Intel 核显/第二显示输出**作为救援显示。
 6. 当前仅验证了单张 ASUS CMP 30HX + 单 DP 输出 + Intel 副屏；DVI 输出和双 30HX 未在本项目完整验证。
 7. U 盘启动模式额外要求一个可被 Windows 识别为 `Removable` 的 U 盘（会被格式化为 FAT32），并关闭 Secure Boot；纯 U 盘模式只写 U 盘，不需要也不应依赖本机系统部署。若本机已安装系统部署，需先“卸载 / 清理”并重启才能真正做到拔盘恢复默认。
@@ -280,7 +368,8 @@ v1.6.0 的 **VBIOS 提取方案** 在默认 NVAPI 自动读取之外增加“**�
 
 “选择 .rom 文件...”会调用与部署相同的 `VbiosTools.NormalizeOptionRom`、FWSEC 提取和显示覆盖重建逻辑；验证在切换来源之前完成：
 
-- **长度/布局**：接受 327,168 B 的 30HX Option ROM、1,047,040 B 的完整 dump（两份 327,168 B Option ROM 必须一致），以及 0x4E000–0x4FE00 B 的运行镜像链（末尾缺失的 0xFF 填充自动补齐到 327,168 B）。
+- **长度/布局**：接受 327,168 B 的 30HX Option ROM、1,047,040 B 的完整 dump（两份 327,168 B Option ROM 必须一致），以及 0x4E000–0x4FE00 B 的运行镜像链（末尾缺失的 0xFF 填充自动补齐到 327,168 B）。v1.7.0 起，其他长度的文件会按 512 B 对齐逐段检查；若包含一个通过 PCI ID 与三段校验和验证的 327,168 B 30HX Option ROM，会提取该段并报告其偏移。
+- **三段校验和**：对 0x0–0xF200、0x20200–0x2B800、0x2B800–0x4E000 三个区域做 sum8 校验；v1.6.0 及更早版本不会对输入先做这一段检查，v1.7.0 起损坏或跳字节的镜像会在此处失败。
 - **PCI ID**：Option ROM 头/PCIR 必须为 NVIDIA `10DE:2189`（CMP 30HX TU116）。
 - **显示补丁结构**：PADCTL 站点总数（25 个）及站点布局需符合校准补丁；支持原厂或已覆盖的镜像，并按幂等方式重建。
 - **FWSEC**：必须能提取 40,432 B 的 `FWSEC_PROD`，且描述符元数据与显示 EFI 的加载常量兼容；通过后生成并校核 327,168 B 显示覆盖。
@@ -315,16 +404,19 @@ CMP30HX-Unlocker-AllInOne.exe --usb-build-silent E --vbios-file C:\path\cmp30hx-
 
 1. 从 [GitHub Releases](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/releases) 下载 `CMP30HX-Unlocker-AllInOne.exe`。
 2. 右键 → 以管理员身份运行。
-3. 在“部署方式”选择“安装到本机系统”或“U 盘启动（只写 U 盘，不改本机系统）”；按需保留/取消勾选 PCIe Gen3、8 GiB ReBAR、24 SM、视频编解码和显示输出（五项默认全开）。关闭显示输出将无法在 30HX 上显示画面，需使用核显或第二显卡；纯 U 盘模式不会在 Windows 内启用显示/Gen3。
+3. 可先点击右上角“环境自检”；如果主要目的是点亮显示输出，建议先点击“稳定预设（不开核）”，再按需调整复选框。稳定预设保留显示、Gen3、ReBAR，关闭 24 SM 开核和视频编解码。五项默认全开；关闭显示输出将无法在 30HX 上显示画面，需使用核显或第二显卡；纯 U 盘模式不会在 Windows 内启用显示/Gen3。
 4. 在“VBIOS 提取方案”选择默认的 **自动读取（NVAPI 当前运行镜像）**，或点击“运行内置 GPU-Z 提取...”导出 BIOS，再选择“使用 GPU-Z 导出的 VBIOS 文件”并点击“选择 .rom 文件...”完成校验。使用 GPU-Z 时需自行在 GPU-Z 中选择 CMP 30HX 并手动保存；详见下文。
-5. 系统模式点击“一键解锁并安装 / 重新部署”，U 盘模式点击“一键写入 U 盘启动”。勾选了开核或显示输出时会先弹出对应的检测/安全警告确认框（默认“否”）；确认后系统模式写入 ESP/注册表/任务，U 盘模式只格式化并写入 U 盘；完成后系统模式重启生效。
+5. 系统模式点击“一键解锁并安装 / 重新部署”，U 盘模式点击“一键写入 U 盘启动”。程序会先做环境自检；失败会停止并显示原因。随后在勾选开核或显示输出时弹出对应的检测/安全警告确认框（默认“否”）；确认后系统模式写入 ESP/注册表/任务，U 盘模式只格式化并写入 U 盘；完成后系统模式重启生效。
 6. 系统模式重启后可再次打开软件核对状态，或点击“打开 GPU-Z”人工检查 24 SM / 视频功能；U 盘模式在主板启动菜单选择该 U 盘启动，纯 U 盘启动的 Windows 内显示/Gen3 预期不生效，22/24 SM 和 BAR1 可用 CUDA/`nvidia-smi` 核对。
+7. 安装后的首次重启会启动自动保护：若没有完成显示 EFI→Windows 握手，程序会自动恢复安装前显示注册表、停止解锁启动链并切回 Windows。若看到“自动回滚保护已执行”通知，请先查看 `install.log`/`boot-task.log`，再决定重新部署或“卸载 / 清理”。环境自检、稳定预设和回滚细节见上文 v1.7.0 章节。
 
 ## U 盘启动模式（v1.5.0；原 U 盘救援盘）
 
 主界面“部署方式”选择 **U 盘启动（只写 U 盘，不改本机系统）** 后，主按钮变为“一键写入 U 盘启动”。插入可移动 U 盘并点击主按钮（或点击“U 盘救援”快捷按钮），选择 U 盘、确认格式化，然后通过开核/显示接口安全确认即可制作。制作会**只写入 U 盘**：
 
 v1.6.0 起 U 盘构建同样支持两种 VBIOS 来源：可在“VBIOS 提取方案”选择已校验的 GPU-Z 导出文件，确认框会显示该来源；不选择时仍使用默认 NVAPI。显示 EFI、显示覆盖和 FWSEC 的校验/重建逻辑与系统部署相同；U 盘仍是零系统改动，只把重建结果和工具副本写入 U 盘。
+
+v1.7.0 起，U 盘模式在选定目标盘后会执行一次**只读**环境自检（管理员、UEFI、Secure Boot、CMP 30HX、BitLocker 提醒、旧调速任务提醒）；不进行 ESP 写入测试，也不写注册表、任务、BootOrder/BootNext 或本机安装目录。静默 `--usb-build-silent` 同样先做只读自检。
 
 ![U 盘模式下的“VBIOS 提取方案”：使用已校验的 GPU-Z 导出文件（v1.6.0 界面，本机已有系统部署的红色警告仍显示）](docs/images/usb-gpuz.png)
 
@@ -409,7 +501,7 @@ CMP30HX-Unlocker-AllInOne.exe --usb-build-silent E gen3=1,rebar=1,sm=0,media=1,d
 CMP30HX-Unlocker-AllInOne.exe --usb-build-silent E --vbios-file C:\path\cmp30hx-vbios.rom
 ```
 
-`--usb-build-silent` 只接受可移动 U 盘盘符，**无交互确认**，会格式化 U 盘；开核检测结果和两条安全警告写入 U 盘 `Tools\usb-build.log`，请仅在已确认风险后使用。若静默构建在格式化前失败，命令行额外在 `%TEMP%\CMP30HX-usb-build-error.txt` 追加一条错误诊断（临时目录文件，不写安装目录）；GUI 构建失败只在界面日志/对话框显示。
+`--usb-build-silent` 只接受可移动 U 盘盘符，**无交互确认**，会格式化 U 盘；v1.7.0 起在构建前执行只读环境自检。开核检测结果和两条安全警告写入 U 盘 `Tools\usb-build.log`，请仅在已确认风险后使用。若静默构建在格式化前失败，命令行额外在 `%TEMP%\CMP30HX-usb-build-error.txt` 追加一条错误诊断（临时目录文件，不写安装目录）；GUI 构建失败只在界面日志/对话框显示。
 
 ## 40HX / P104 解锁软件冲突检测（v1.3.0）
 
@@ -473,7 +565,7 @@ UEFI BootNext
 Windows 侧：
 
 - `CMP30HX-ChainBootNext`（SYSTEM，启动 8 秒后）运行本程序 `--boot-task`：
-  检查最新显示 EFI 日志、`HANDOFF_READY`、`chain-target.txt`、旧/显示 EFI 文件；通过则把 `BootNext` 指回旧解锁 EFI，失败则回退 Windows Boot Manager，避免启动循环。
+  检查最新显示 EFI 日志、`HANDOFF_READY`、`chain-target.txt`、旧/显示 EFI 文件；通过则把 `BootNext` 指回旧解锁 EFI，失败则回退 Windows Boot Manager，避免启动循环。v1.7.0 起首次启动还要求日志在安装后写入：成功时清除 `guard_pending`；失败时执行首次启动自动回滚（恢复显示注册表、过滤 BootOrder、切回 Windows、禁用 Gen3 任务并写通知），并设置 `boot_rollback=1`，以后不再重新挂载解锁链。
 - `CMP30HX-Gen3Speed`（SYSTEM）运行内嵌 `Gen3Set.exe --gen 3 --wait 30`，在驱动就绪后通过 RM 设置 Gen3。
 - 安装时在 GPU 类键写入显示/RM profile 和运行时生成的 VBIOS 覆盖；显示输出关闭时移除显示 VBIOS/显示专用 profile，只保留 CPU-RM/GSP-off 与 Gen3 相关设置。旧 EFI 的启动项如果存在则复用，否则从 Windows Boot Manager 的 HD 设备路径新建。
 - `\EFI\30HX\FEATURES.CFG` 的 `TPC`、`MEDIA`、`DISPLAY` 三个位由显示 EFI 在每次启动时读取；文件缺失时按历史行为全部启用。显示 EFI 在 ESP 日志中记录 `CMPUNLOCKER-FEATURES` 和 `FUSE_FEATURES`。
@@ -488,7 +580,7 @@ Windows 侧：
 C:\ProgramData\CMP30HX-Unlocker\
 ```
 
-包括：主程序、`Gen3Set.exe`、`GPU-Z.exe`、`config.ini`、`install.log`、`boot-task.log`、许可证，以及每次安装前的备份（含本次提取/重建的 VBIOS 镜像、显示覆盖、FWSEC 和显示 EFI）。
+包括：主程序、`Gen3Set.exe`、`GPU-Z.exe`、`config.ini`、`install.log`、`boot-task.log`、许可证，以及每次安装前的备份（含本次提取/重建的 VBIOS 镜像、显示覆盖、FWSEC 和显示 EFI；v1.7.0 起还包含旧 `config.ini` 和旧已安装程序副本，供安装失败回滚）；首次启动失败时可能出现 `auto-rollback-notice.txt`。
 
 ESP 上会写入/更新：
 
@@ -516,8 +608,9 @@ ESP 上会写入/更新：
 - 正常引导任务日志：`C:\ProgramData\CMP30HX-Unlocker\boot-task.log`，应包含 `ARM old Bootxxxx (guard=true)`。
 - 显示 EFI 日志：ESP 上 `\EFI\40HX\LOGS\L*.LOG`，应包含 `HANDOFF_READY`、`CMPUNLOCKER-FEATURES: tpc=... media=... display=...` 和 `FUSE_FEATURES ...`；`sms=24` 表示 24 SM 已启用，关闭 24 SM 时为 `sms=22`；显示关闭时不应出现 `FUSE_DISPLAY_V2 READY`。
 - 旧 EFI 日志：ESP 根目录 `loader.log`，应包含 `CMP30HX-GEN3: SUCCESS`、`TPC-UNLOCK`、`MEDIA-TEST` 等记录。
-- `config.ini` 记录 VBIOS 来源（`vbios_source=nvapi` 或 `vbios_source=gpuz-file`；文件来源另有 `vbios_source_file=...`）、基础镜像和生成覆盖的 SHA-256，以及 `gen3/rebar/sm/media/display` 五项开关。
-- 每次安装的备份目录中包括 VBIOS 原始镜像（NVAPI 来源为 `vbios-nvapi-image.bin`，GPU-Z 文件来源为 `vbios-gpuz-image.bin`）、`vbios-option-rom.bin`、`display-override-built.rom`、`fwsec-prod.bin`、`display-efi-original.efi`、`display-efi-patched.efi` 和 `vbios-build-info.txt`；`vbios-build-info.txt` 记录 `source=` 及文件来源路径。
+- `config.ini` 记录 VBIOS 来源（`vbios_source=nvapi` 或 `vbios_source=gpuz-file`；文件来源另有 `vbios_source_file=...`）、基础镜像和生成覆盖的 SHA-256，以及 `gen3/rebar/sm/media/display` 五项开关。v1.7.0 起还记录 `boot_rollback`、`guard_pending`、`guard_backup`、`guard_install_utc_ticks`、`guard_old_slot`、`guard_old_slot_created`、`guard_last_confirm`、`guard_rollback_time`/`guard_rollback_reason`。
+- 每次安装的备份目录中包括 VBIOS 原始镜像（NVAPI 来源为 `vbios-nvapi-image.bin`，GPU-Z 文件来源为 `vbios-gpuz-image.bin`）、`vbios-option-rom.bin`、`display-override-built.rom`、`fwsec-prod.bin`、`display-efi-original.efi`、`display-efi-patched.efi` 和 `vbios-build-info.txt`；`vbios-build-info.txt` 记录 `source=` 及文件来源路径。v1.7.0 起备份还包括 `config.ini`、`tool\CMP30HX-Unlocker.exe`、`gpu-class.reg`、ESP 管理文件、任务 XML、`BootOrder.bin`/`BootNext.bin`。为保证新备份完整性，每次系统安装会多复制约 29 MB 的旧程序副本。
+- 自动回滚证据：`boot-task.log` 中的 `BOOT-GUARD CONFIRMED`（首次启动成功）或 `BOOT-GUARD ROLLBACK` / `自动回滚` 记录、`auto-rollback-notice.txt`、`install.log` 中的“部署失败，正在按安装前快照自动回滚”。`boot_rollback=1` 时 `ChainBootNext` 只维持 Windows 回退，直到重新部署或卸载。
 - 诊断命令（管理员）：
 
 ```powershell
@@ -543,7 +636,7 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 
 ## 卸载 / 备份
 
-软件内“卸载 / 清理”按钮在当前版本（v1.6.0）中会**清除本项目的安装目录和全部系统改动**，包括：
+软件内“卸载 / 清理”按钮在当前版本（v1.7.0）中会**清除本项目的安装目录和全部系统改动**，包括：
 
 - `C:\ProgramData\CMP30HX-Unlocker\` 整个安装目录：主程序、`Gen3Set.exe`、`GPU-Z.exe`、`config.ini`、日志、工具、许可证、每次安装的备份，以及 `conflict-backup\`；
 - 本项目计划任务 `CMP30HX-ChainBootNext`、`CMP30HX-Gen3Speed`，以及旧版集成组件任务 `CMP30HX-DisplayBootNext`、`CMP30HX-PCIe-Speed`（按“清除”处理，不恢复）；
@@ -575,11 +668,16 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 
 - 关闭显示输出后 30HX 不提供显示器输出，必须由核显或第二张显卡显示画面；这是显示解锁功能本身的限制，不是故障。
 - Secure Boot 必须关闭；本版本没有内置 Secure Boot 自签名助手。
+- v1.7.0 的环境自检是咨询性检查，不替代人工确认；BitLocker 状态仅查询并提醒，工具不会自动暂停 BitLocker/设备加密。本机未启用 BitLocker，已开启 BitLocker 的真实恢复流程未实机验证。系统模式自检会临时写入并删除一个 ESP 测试文件；U 盘模式只读检查，不写内部 ESP。
+- 旧 40HX/P104 调速任务只被检测并提示，v1.7.0 不会自动暂停或删除第三方任务；请先在“冲突检测”中处理。参考工具的“自动暂停冲突任务”功能未在本版实现。
+- v1.7.0 的自动回滚只覆盖**安装后的首次 Windows 握手失败**以及**安装进程内失败**。首次启动已进入 Windows 之后的 Code 43、花屏、掉卡、驱动故障或后续某次启动失败不会被这套逻辑自动修复；它不是完整系统备份，也不备份/恢复用户文件。启动回滚本身是 best-effort：若注册表导入、任务删除或启动变量恢复失败，会记录在 `boot-task.log`，可能需要“卸载 / 清理”或人工排查。
+- 安装失败事务回滚不会删除安装目录内的日志、VBIOS 构建产物和备份；若回滚过程再次遇到权限/安全软件/磁盘错误，会保留失败记录并提示手工清理。回滚不保证还原第三方程序在安装期间同时做出的并发修改。
+- v1.7.0 起所有 VBIOS 输入都会先验证三段校验和，因此 v1.6.0 及更早版本可能接受的损坏/跳字节镜像会被拒绝；任意大小芯片 dump 的自动扫描要求 30HX Option ROM 位于 512 B 对齐位置并通过 PCI ID 与三段校验和。该路径仅在已知 `.21/.2e` 镜像上验证，其他布局仍属实验性支持。
 - 不再限制 VBIOS 版本号，但显示补丁针对 30HX TU116 Option ROM 布局；目前仅 `90.16.58.00.21` 经实机验证。其他版本/板型可能因 PADCTL/表偏移/FWSEC 元数据不匹配而中止。
 - 原厂 NVAPI 运行镜像链长度可能短于 327,168 B（本机为 326,656 B）；v1.1.1 会自动补齐末尾 0xFF 填充，但仍要求镜像至少覆盖补丁和校验块（≥0x4E000 B）。
 - 默认 NVAPI 来源要求驱动提供 `NvAPI_GPU_GetVbiosImage`；缺少该接口的旧驱动无法自动读取 VBIOS，可改用 GPU-Z 文件来源。文件来源仍需要可用驱动来识别显卡和完成其他部署步骤。
 - 自动读取的是“正在运行”的 VBIOS 镜像；若卡上已有覆盖，读到的是覆盖而不是原厂 SPI 镜像。
-- GPU-Z 2.69 没有可用的自动保存 BIOS 命令行，v1.6.0 只能启动 GPU-Z 并由用户手动点击 Save BIOS；工具不会自动点击界面、自动选择显卡，也不会验证保存的文件确实来自 CMP 30HX（仅校验文件内容结构）。校验失败不会切换来源，但结构合法的其他卡镜像可能在后续元数据检查中被拒绝。
+- GPU-Z 2.69 没有可用的自动保存 BIOS 命令行，v1.6.0 起只能启动 GPU-Z 并由用户手动点击 Save BIOS；工具不会自动点击界面、自动选择显卡，也不会验证保存的文件确实来自 CMP 30HX（仅校验文件内容结构）。校验失败不会切换来源，但结构合法的其他卡镜像可能在后续元数据检查中被拒绝。
 - “运行内置 GPU-Z 提取...”把内嵌 GPU-Z 释放到 `%TEMP%\CMP30HX-Unlocker-GPUZ\`，不会自动删除该目录；GPU-Z 自身可能在该目录写入设置文件。若临时目录受权限/安全策略限制而无法创建或写入，启动会报错；请以管理员身份运行并检查 `%TEMP%`。
 - GPU-Z 导出的文件与 NVAPI 一样是当前运行镜像；本版没有实现从 SPI 读取原厂 VBIOS，也没有自动保存/自动刷写功能。GPU-Z 的界面、许可条款和其自身行为不受本项目控制。
 - DVI 输出、双 30HX、其他主板/BIOS 组合未完整验证。
@@ -598,8 +696,8 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 - 卸载自删除依赖一个离线的 PowerShell 辅助进程在程序退出后删除安装目录；如果辅助进程无法启动，程序会报错并避免继续自删除；如果进程已启动但随后因安全软件/组策略无法完成删除，安装目录可能残留。
 - v1.4.1 的开核前检测是只读软件检查：优先读取 CUDA 报告的当前 SM 数，并辅以最近 EFI 日志中的 `sms=`/`tpc=`/`TPC-UNLOCK` 记录；它**不是**对芯片物理熔丝的直接测量，也无法在所有情况下证明“该卡从未有屏蔽核心”。日志不可读、从未运行过本工具或已被其他工具开核时，检测结论会明确标注不确定性。
 - 开核损毁警告和接口清洁警告是**咨询性安全提示**，不能替代供电/散热检查、断电清洁和硬件自检；本版没有进行真实的硬件损坏试验。命令行 `--install-silent` 只把检测和警告写入日志，不弹出交互确认，使用者必须自行确认风险。
-- 本机测试期间，4K160 显示输出在部分**热重启**后曾出现短暂画面异常，冷启动和最终全开状态正常；该问题未纳入 v1.4.1/v1.5.0/v1.6.0 的修复范围。若遇到显示异常，请先完全关机断电并检查接口后再开机，必要时使用核显或第二显卡。
-- v1.6.0 的 GPU-Z 文件来源系统部署和 VHD U 盘构建已验证，但测试时实体 U 盘已拔除，未重新进行实体 U 盘构建/启动验证；此前 v1.5.0 的实体 16 GB U 盘启动验证仍然有效。文件来源 U 盘的实体启动仍受 v1.5.0 相同限制（纯 U 盘只保持 24 SM/8 GiB ReBAR，显示与 Gen3 需系统部署）。
+- 本机测试期间，4K160 显示输出在部分**热重启**后曾出现短暂画面异常，冷启动和最终全开状态正常；该问题未纳入 v1.4.1/v1.5.0/v1.6.0/v1.7.0 的修复范围。若遇到显示异常，请先完全关机断电并检查接口后再开机，必要时使用核显或第二显卡。
+- v1.6.0 与 v1.7.0 的 GPU-Z 文件来源系统部署和 VHD U 盘构建已验证，但测试时实体 U 盘已拔除，未重新进行 v1.6.0/v1.7.0 的实体 U 盘构建/启动验证；此前 v1.5.0 的实体 16 GB U 盘启动验证仍然有效。文件来源 U 盘的实体启动仍受 v1.5.0 相同限制（纯 U 盘只保持 24 SM/8 GiB ReBAR，显示与 Gen3 需系统部署）。
 - 卸载时 `bcdedit` 清理只匹配描述中含 `CMP30HX` 的项目条目；如果固件/其他工具自行创建了不同名称的条目或重新枚举 U 盘启动项，本工具不会删除它们。U 盘插入时固件可能自动生成一个 `UEFI: Generic STORAGE DEVICE ...` 启动项，不属于本项目写入。
 
 ## 从源码构建
@@ -612,14 +710,14 @@ cd CMP30HX-AllInOne-Unlocker
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-构建输出为 x64 单文件：`dist\CMP30HX-Unlocker-AllInOne.exe`。构建脚本会把 `assets\` 打包成 `CMP30HX.assets.zip` 并嵌入 exe；固定的 `display-override.rom` 已移除，显示覆盖在安装时或 U 盘构建时由当前显卡的 VBIOS（NVAPI 或选中的 GPU-Z 导出文件）生成。v1.4.0 的带功能开关显示 EFI 由 `third_party/cmp30hx-display-unlock/efi/` 中的两个源码补丁重建；v1.5.0 的 U 盘模式不新增二进制资产，只是把 U 盘显示 EFI 写到独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI`（`AppPaths.UsbDisplayEfiPath`），并新增 `--usb-build-silent`。v1.6.0 也不新增二进制资产：`src/GpuZTool.cs` 从已内嵌的 `assets/tools/GPU-Z.exe` 释放到临时目录，`src/VbiosSource.cs` 统一 NVAPI/文件输入；新增 `--vbios-file`。重建步骤、Rust 版本和功能开关协议见 [docs/BUILDING.md](docs/BUILDING.md) 与 [显示 EFI 构建说明](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/blob/main/third_party/cmp30hx-display-unlock/efi/README.md)。
+构建输出为 x64 单文件：`dist\CMP30HX-Unlocker-AllInOne.exe`。构建脚本会把 `assets\` 打包成 `CMP30HX.assets.zip` 并嵌入 exe；固定的 `display-override.rom` 已移除，显示覆盖在安装时或 U 盘构建时由当前显卡的 VBIOS（NVAPI 或选中的 GPU-Z 导出文件）生成。v1.4.0 的带功能开关显示 EFI 由 `third_party/cmp30hx-display-unlock/efi/` 中的两个源码补丁重建；v1.5.0 的 U 盘模式不新增二进制资产，只是把 U 盘显示 EFI 写到独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI`（`AppPaths.UsbDisplayEfiPath`），并新增 `--usb-build-silent`。v1.6.0 也不新增二进制资产：`src/GpuZTool.cs` 从已内嵌的 `assets/tools/GPU-Z.exe` 释放到临时目录，`src/VbiosSource.cs` 统一 NVAPI/文件输入；新增 `--vbios-file`。v1.7.0 仍不新增二进制资产：新增 `src/EnvCheck.cs`、`src/EnvCheckDialog.cs`、`src/BootGuardState.cs`、`src/RollbackTools.cs`，并加入环境自检、预设、安装失败事务回滚和首次启动失败保护；没有复制参考工具的 C# 源码或 `efi_dp_gen3.efi`/`efi_flr.efi`/`efi_guard.efi`/`stock_2e.rom`。重建步骤、Rust 版本和功能开关协议见 [docs/BUILDING.md](docs/BUILDING.md) 与 [显示 EFI 构建说明](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/blob/main/third_party/cmp30hx-display-unlock/efi/README.md)。
 
 详细构建说明见 [docs/BUILDING.md](docs/BUILDING.md)。
 
 ## 仓库结构
 
 ```text
-src/                         C# WinForms 源码（含 NvApi.cs / VbiosSource.cs / GpuZTool.cs / SmCheck.cs / SafetyWarnings.cs / VbiosTools.cs / UsbRescue.cs / UsbRescueDialog.cs / ConflictScanner.cs / ConflictCleaner.cs / ConflictDialog.cs）
+src/                         C# WinForms 源码（含 NvApi.cs / VbiosSource.cs / GpuZTool.cs / EnvCheck.cs / EnvCheckDialog.cs / BootGuardState.cs / RollbackTools.cs / SmCheck.cs / SafetyWarnings.cs / VbiosTools.cs / UsbRescue.cs / UsbRescueDialog.cs / ConflictScanner.cs / ConflictCleaner.cs / ConflictDialog.cs）
 assets/old/                  旧版 CMP30HX Unlocker 的 EFI/固件载荷
 assets/display/              带运行时功能开关的显示 EFI（内嵌基准 FWSEC，运行时按当前 VBIOS 替换）
 assets/tools/                Gen3Set.exe、GPU-Z.exe
@@ -657,6 +755,8 @@ build.ps1 / app.manifest     构建脚本与管理员清单
 - **P104Gen2x4**：[skbskhud/p104-unlock-v3](https://github.com/skbskhud/p104-unlock-v3) 与 [kagenouReal/p104-unlock-v3](https://github.com/kagenouReal/p104-unlock-v3)（任务、服务和 ProgramData/Program Files 布局）。截至本版本，GitHub 未显示这两个仓库的 LICENSE 文件。
 - **P2UNLOCK**：[kagenouReal/P2UNLOCK](https://github.com/kagenouReal/P2UNLOCK)（MIT；服务/ProgramData 与状态布局）。
 
+**v1.7.0 安全设计参考（未复制/未再分发）**：社区用户提供的 `CMP30HX-UnlockTool-v2-SafeFix.exe`（大大怪目录中显示为“30hx全面解锁软件”v2.1.0）用于对比安全流程。参考工具本身没有数字签名，也未提供随附 LICENSE/源码；本项目只借鉴其“环境自检、推荐不开核稳定模式、启动失败自动回滚、安装事务回滚”的产品思路，并用现有 GPL/第三方许可资产独立实现。没有复制其反编译 C# 代码，也没有把其 `efi_dp_gen3.efi`、`efi_flr.efi`、`efi_guard.efi`、`stock_2e.rom` 加入仓库或发布包。其新的单 EFI/FLR 解锁架构是否稳定仍需独立验证，本版刻意保留经过本机多次实机验证的既有旧 EFI + 显示 EFI 链。
+
 详细条款、文件来源和移除请求方式见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 许可证与第三方资产
@@ -689,8 +789,11 @@ v1.5.0 adds a **USB boot deployment mode** to the one-click deployment flow. The
 
 v1.6.0 adds **built-in GPU-Z VBIOS export as an alternative VBIOS source**. The default remains the running image read through NVAPI. The new `VBIOS 提取方案` group can instead launch the embedded, unmodified GPU-Z 2.69.0 (extracted on demand to `%TEMP%\CMP30HX-Unlocker-GPUZ\GPU-Z.exe`, even when no system deployment exists) and use a `.rom/.bin` file the user saves manually in GPU-Z. GPU-Z 2.69 has no working automatic BIOS-save command line (`/save`, `-savebios`, `/savebios` and `-save` produced no file; only `-log` worked), so the tool does not automate the GPU-Z UI. The selected file is validated before switching sources: 327,168 B Option ROM, 1,047,040 B full dump, or a 0x4E000–0x4FE00 B running-image chain with trailing 0xFF padding; vendor/device `10DE:2189`; all 25 PADCTL sites and layout; and extractable 40,432 B FWSEC with display-EFI-compatible metadata. System installation and USB builds both consume the same `VbiosSource` abstraction and rebuild the display override/FWSEC display EFI through the unchanged pipeline. `--vbios-file <path>` (or `--vbios-file=<path>`) was added to both `--install-silent` and `--usb-build-silent`. Source-specific records: `vbios-gpuz-image.bin` in install backups, `vbios_source=gpuz-file` / `vbios_source_file=...` in `config.ini`, and `source=gpuz-file` in the USB `rescue-build-info.txt`. No new binary assets, EFI/VBIOS firmware payloads or boot-flow changes were introduced. On the test machine both the 327,168 B Option ROM and the 1,047,040 B full dump passed validation and produced the same display override (`585ecb87...`); a system deployment from the file source and a USB build on a temporary VHD both passed. The physical USB was absent for this release, so no fresh physical USB build/boot was performed; the v1.5.0 physical USB results remain valid. The final installed state was restored to the default NVAPI source with v1.6.0 all-on and re-verified after reboot (24 SMs, display enabled, 8 GiB BAR1, Gen3 x16).
 
+v1.7.0 is a **safety-hardening release** informed by the design of a community SafeFix utility (its decompiled C# and its new EFI/ROM resources were studied for ideas only; no code or binary assets were copied into this project). The GUI gains an `环境自检` button and an automatic preflight for installs/USB builds: administrator rights, UEFI boot, Secure Boot, CMP 30HX presence, BitLocker status, enabled old 40HX/P104 tasks, and (system mode only) a real ESP write/read/delete test of a unique temporary file. USB mode performs the read-only checks and deliberately does not test/write the internal ESP. `稳定预设（不开核）` and `全功能预设（开核）` buttons switch between display+Gen3+ReBAR-only and all five features; the existing all-on default is retained. System installs are now transactional: a pre-write backup (registry export, ESP files, task XML, BootOrder/BootNext, old config and old installed exe) is used to restore the pre-install state if any later step fails; logs/backups are retained. In addition, the first boot after installation is protected by `guard_pending`: `ChainBootNext` only confirms it when the latest display-EFI log was produced after installation and contains `HANDOFF_READY`; otherwise it restores the GPU display/RM registry snapshot, removes CMP30HX entries from `BootOrder`, sets `BootNext` to Windows Boot Manager, disables the Gen3 task, sets `boot_rollback=1`, writes `boot-task.log`/`auto-rollback-notice.txt`, and the GUI shows a one-time notice and red rollback status. The VBIOS validator now checks the three sum8 blocks for every normalized input and can locate a valid 327,168 B 30HX Option ROM at any 512-byte-aligned offset in a larger chip dump; corrupt ROMs are rejected. The silent CLI paths run the same environment checks before any writes. No EFI, firmware payload, VBIOS patch algorithm or USB layout was changed. On the real 30HX the environment check (including real ESP write/delete), normal first-boot guard confirmation, simulated first-boot rollback (registry/BootOrder/BootNext/task/notice), injected mid-install failure with a before/after snapshot showing no differences, checksum/dump scan probes, the updated UI and a temporary-VHD USB build all passed; the final installed v1.7.0 was reboot-verified with guard confirmed, 24 SMs, display enabled, 8 GiB BAR1 and Gen3 x16. No physical USB was present for a v1.7.0 physical build/boot. The rollback only covers the first post-install Windows handoff and in-process install failures; it is not a general backup or a runtime Code-43 healer, and conflicting old tasks are warned about but not auto-paused.
+
 ## Changelog
 
+- **v1.7.0** — added environment preflight (UEFI/Secure Boot/BitLocker/GPU/admin/old tasks plus real ESP write-read-delete in system mode, read-only in USB mode), stable/full feature presets, transactional install rollback (registry, ESP, tasks, BootOrder/BootNext, config, installed tool), first-boot guard with automatic registry/BootOrder boot fallback and GUI notice, and VBIOS three-block checksum validation plus 512-byte-aligned arbitrary-dump scanning. CLI preflight added. No EFI/VBIOS firmware assets changed. Verified environment check, guard success, simulated guard failure rollback, injected install failure with identical before/after snapshots, VBIOS probes, UI captures and a temporary-VHD USB build; final reboot verified v1.7.0 all-on with guard confirmed. No physical USB was available; runtime Code-43 healing and automatic conflict-task pausing were not implemented.
 - **v1.6.0** — added built-in GPU-Z VBIOS export as an optional source alongside the default NVAPI running image; added the `VBIOS 提取方案` GUI group, on-demand GPU-Z extraction to `%TEMP%`, `.rom/.bin` file validation (length/layout, `10DE:2189`, PADCTL, FWSEC) and source selection for both system install and USB builds; added `--vbios-file` for the two silent modes; recorded `vbios_source=gpuz-file`/`vbios_source_file` and `vbios-gpuz-image.bin`, and `source=gpuz-file` in USB build info. GPU-Z 2.69 has no usable automatic save command, so the final export is a manual GPU-Z Save BIOS step. Verified both input formats, system deployment from a file source, a temporary-VHD USB build from a file source, and a final reboot with v1.6.0 all-on/default NVAPI. No physical USB was present for a new physical build/boot; no EFI/VBIOS firmware assets changed.
 - **v1.5.0** — added the USB boot deployment mode to one-click deployment (USB-only writes with no internal ESP/registry/tasks/firmware-entry/ProgramData changes; logs only on the USB), moved the USB display EFI to the exclusive `\EFI\CMP30HX-USB\BOOTX64.EFI` path to stop USB insertion from hijacking the internal boot chain, added `--usb-build-silent`, and added `bcdedit`-based cleanup of project firmware BCD entries to uninstall. A physical 16 GB USB test verified zero system changes, pure USB boot (24 SM / 8 GiB BAR1; display/Gen3 need the system profile and do not work in pure USB mode), a normal reboot back to stock defaults, and coexistence with an all-on internal deployment. No EFI/VBIOS/firmware assets changed. The warm-reboot 4K160 display anomaly remains unresolved and outside this release.
 - **v1.4.1** — added pre-unlock masked-core detection (CUDA current SM count + EFI/loader log TPC masks), a GPU damage-risk warning, and a mandatory DP/DVI connector cleaning warning about conductive debris shorting pins and burning the GPU/monitor. Both confirmations default to No, run before GUI install and USB rescue writes, and are logged; silent installs log but do not prompt. No EFI/VBIOS/firmware assets or boot tasks changed. Verified on the real 30HX: 24 SM / `GPC0 mask=0x1`, six detection text branches, UI captures, final cold boot with all features on (24 SM, 8 GiB BAR1, Gen3 x16, 4K160) and no temporary tasks. No hardware-damage experiment was performed; detection is advisory software inspection, not a physical fuse read. The observed warm-reboot 4K160 display anomaly remains outside this release's scope.

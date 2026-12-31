@@ -33,6 +33,9 @@ namespace Cmp30HxAllInOne
         private CheckBox chkSm;
         private CheckBox chkMedia;
         private CheckBox chkDisplay;
+        private Button btnPresetStable;
+        private Button btnPresetFull;
+        private Button btnEnvCheck;
         private RadioButton rdoSystem;
         private RadioButton rdoUsb;
         private Label lblMode;
@@ -58,6 +61,8 @@ namespace Cmp30HxAllInOne
         private SystemStatus _lastStatus;
         private string _vbiosFilePath = "";
         private VbiosFileCheck _vbiosFileCheck;
+        private EnvReport _lastEnvReport;
+        private bool _bootRollback;
 
         private int S(int value)
         {
@@ -111,6 +116,9 @@ namespace Cmp30HxAllInOne
             sub.ForeColor = ColDim;
             sub.Location = Pt(26, 50);
             Controls.Add(sub);
+
+            btnEnvCheck = MakeButton("环境自检", 754, 16, 122, 32, ColButton, ColText, false);
+            Controls.Add(btnEnvCheck);
 
             GroupBox statusGroup = new GroupBox();
             statusGroup.Text = "设备与状态";
@@ -188,12 +196,17 @@ namespace Cmp30HxAllInOne
             featureGroup.Controls.Add(lblSafety);
 
             lblNote = new Label();
-            lblNote.Text = "五项均可取消；开核/显示解锁前会弹出安全检测与警告。关闭显示后 30HX 不点亮，需核显或第二显卡。";
+            lblNote.Text = "五项可独立取消；开核/显示解锁前会安全确认，关闭显示后需核显/第二显卡。";
             lblNote.ForeColor = ColDim;
             lblNote.AutoSize = false;
-            lblNote.Location = Pt(22, 130);
-            lblNote.Size = Sz(800, 36);
+            lblNote.Location = Pt(22, 132);
+            lblNote.Size = Sz(398, 36);
             featureGroup.Controls.Add(lblNote);
+
+            btnPresetStable = MakeButton("稳定预设（不开核）", 430, 131, 188, 28, ColButton, ColGreen, false);
+            btnPresetFull = MakeButton("全功能预设（开核）", 626, 131, 188, 28, ColButton, ColText, false);
+            featureGroup.Controls.Add(btnPresetStable);
+            featureGroup.Controls.Add(btnPresetFull);
 
             GroupBox vbiosGroup = new GroupBox();
             vbiosGroup.Text = "VBIOS 提取方案";
@@ -285,6 +298,9 @@ namespace Cmp30HxAllInOne
             toolTip.SetToolTip(btnVbiosPick, "选择 GPU-Z 导出的 VBIOS 文件并校验；校验通过后，系统部署和 U 盘构建都会使用该文件。");
             toolTip.SetToolTip(btnUsbRescue, "等同选择“U 盘启动”模式后制作：只写所选 U 盘，不修改本机系统。");
             toolTip.SetToolTip(btnConflict, "检测本机 40HX/P104 系列解锁软件的启动项、ESP、任务、服务、程序目录残留及其与本项目的冲突；可备份后清除或还原。");
+            toolTip.SetToolTip(btnEnvCheck, "自检 UEFI 启动、Secure Boot、BitLocker、CMP 30HX、ESP 实际读写（系统模式）及常见旧调速/解锁任务。U 盘模式只读检查，不写内部 ESP。");
+            toolTip.SetToolTip(btnPresetStable, "社区更推荐的低风险方案：保留 DP/DVI 显示输出、Gen3 和 ReBAR，关闭 24 SM 开核与视频 fuse 解锁。");
+            toolTip.SetToolTip(btnPresetFull, "选择全部五项功能（包含 24 SM 开核），会触发开核前核心屏蔽检测与显卡损毁风险确认。");
 
             btnInstall.Click += delegate { if (rdoUsb.Checked) OnUsbRescue(); else OnInstall(); };
             btnConflict.Click += delegate { OnConflictCheck(); };
@@ -296,10 +312,13 @@ namespace Cmp30HxAllInOne
             btnOpenLog.Click += delegate { OnOpenLog(); };
             btnVbiosGpuZ.Click += delegate { OnRunGpuZExtract(); };
             btnVbiosPick.Click += delegate { OnPickVbiosFile(); };
+            btnEnvCheck.Click += delegate { OnEnvCheck(); };
+            btnPresetStable.Click += delegate { ApplyStablePreset(); };
+            btnPresetFull.Click += delegate { ApplyFullPreset(); };
             rdoVbiosNvapi.CheckedChanged += delegate { UpdateVbiosUi(); };
             rdoVbiosFile.CheckedChanged += delegate { UpdateVbiosUi(); };
             FormClosing += OnFormClosing;
-            Shown += delegate { RefreshStatus(); };
+            Shown += delegate { RefreshStatus(); CheckAutoRollbackNotice(); };
 
             AppendLog("CMP 30HX 全功能一键解锁 v" + AppPaths.AppVersion);
             AppendLog("参考 CMP30HXUnlocker v1.1 的单文件图形化部署方式；显示解锁部分基于 CMP 30HX display unlock。");
@@ -310,6 +329,7 @@ namespace Cmp30HxAllInOne
             AppendLog("U 盘启动模式只写 U 盘：不修改内部 ESP、GPU 注册表、计划任务或固件启动项；正常不选该 U 盘则按原系统启动。");
             AppendLog("支持 40HX/P104 解锁软件残留与冲突检测；清除前会自动备份，可还原上次清理。");
             AppendLog("安全提示：部署前会检测开核核心屏蔽状态并弹出风险警告；显示解锁前必须确认接口清洁无异物。");
+            AppendLog("环境自检：安装/U 盘构建前会检查 UEFI、Secure Boot、BitLocker、ESP 写入（仅系统模式）与旧调速/解锁任务。");
             rdoSystem.CheckedChanged += delegate { UpdateModeUi(); };
             rdoUsb.CheckedChanged += delegate { UpdateModeUi(); };
             LoadInstalledOptions();
@@ -371,6 +391,7 @@ namespace Cmp30HxAllInOne
         {
             try
             {
+                _bootRollback = false;
                 if (!File.Exists(AppPaths.ConfigFile)) return;
                 Dictionary<string, string> cfg = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string raw in File.ReadAllLines(AppPaths.ConfigFile))
@@ -381,6 +402,9 @@ namespace Cmp30HxAllInOne
                     if (split <= 0) continue;
                     cfg[line.Substring(0, split).Trim()] = line.Substring(split + 1).Trim();
                 }
+                string rollback;
+                if (cfg.TryGetValue("boot_rollback", out rollback))
+                    _bootRollback = rollback == "1";
                 string installed;
                 if (!cfg.TryGetValue("installed", out installed) || installed != "1") return;
                 bool value;
@@ -431,10 +455,20 @@ namespace Cmp30HxAllInOne
             }
             else if (installed)
             {
-                lblMode.Text = usb
-                    ? "本机状态：已安装系统解锁。U 盘模式不会移除它；拔掉 U 盘后仍会按现有系统安装生效，恢复默认需先“卸载 / 清理”。"
-                    : "本机状态：已安装系统解锁（部署会写入 ESP、GPU 注册表和计划任务）。";
-                lblMode.ForeColor = usb ? ColRed : ColDim;
+                if (_bootRollback)
+                {
+                    lblMode.Text = usb
+                        ? "本机状态：上次系统解锁启动失败，已自动回滚并切回 Windows；U 盘模式不会恢复它，需要时可重新部署。"
+                        : "本机状态：检测到上次解锁启动失败，已自动回滚显示注册表并停止解锁链；当前未启用解锁，可重新部署或卸载。";
+                    lblMode.ForeColor = ColRed;
+                }
+                else
+                {
+                    lblMode.Text = usb
+                        ? "本机状态：已安装系统解锁。U 盘模式不会移除它；拔掉 U 盘后仍会按现有系统安装生效，恢复默认需先“卸载 / 清理”。"
+                        : "本机状态：已安装系统解锁（部署会写入 ESP、GPU 注册表和计划任务）。";
+                    lblMode.ForeColor = usb ? ColRed : ColDim;
+                }
             }
             else
             {
@@ -468,6 +502,118 @@ namespace Cmp30HxAllInOne
                 lblVbiosPath.Text = "默认：NVAPI 自动读取当前运行镜像";
                 lblVbiosPath.ForeColor = ColDim;
             }
+        }
+
+        private void ApplyStablePreset()
+        {
+            if (_busy || _statusBusy) return;
+            chkGen3.Checked = true;
+            chkRebar.Checked = true;
+            chkSm.Checked = false;
+            chkMedia.Checked = false;
+            chkDisplay.Checked = true;
+            lblAction.ForeColor = ColDim;
+            lblAction.Text = "已选择稳定预设：仅显示输出 + Gen3 + ReBAR，关闭开核和视频 fuse 解锁。";
+            AppendLog("已选择稳定预设：关闭 24 SM 开核和 NVDEC/NVENC，保留 DP/DVI 显示、Gen3 x16 与 ReBAR。");
+        }
+
+        private void ApplyFullPreset()
+        {
+            if (_busy || _statusBusy) return;
+            chkGen3.Checked = true;
+            chkRebar.Checked = true;
+            chkSm.Checked = true;
+            chkMedia.Checked = true;
+            chkDisplay.Checked = true;
+            lblAction.ForeColor = ColAccent;
+            lblAction.Text = "已选择全功能预设：五项全开；开核前将弹出核心屏蔽检测和显卡损毁风险确认。";
+            AppendLog("已选择全功能预设：Gen3、ReBAR、24 SM 开核、NVDEC/NVENC、DP/DVI 显示全部开启。");
+        }
+
+        private EnvReport RunEnvironmentCheck(bool usbMode, bool showDialog)
+        {
+            Cursor oldCursor = Cursor;
+            Cursor = Cursors.WaitCursor;
+            if (btnEnvCheck != null) btnEnvCheck.Enabled = false;
+            lblAction.ForeColor = ColAccent;
+            lblAction.Text = usbMode ? "正在执行只读环境自检..." : "正在执行环境自检（含 ESP 实际写入测试）...";
+            AppendLog("环境自检开始（" + (usbMode ? "U 盘模式：只读，不写内部 ESP" : "系统模式：包含 ESP 写入/读回/删除测试") + "）。");
+            EnvReport rep = null;
+            try
+            {
+                rep = EnvCheck.Run(!usbMode);
+            }
+            catch (Exception ex)
+            {
+                rep = new EnvReport();
+                rep.Items.Add(new EnvCheckItem
+                {
+                    Name = "环境自检执行",
+                    Level = EnvCheckLevel.Fail,
+                    Summary = "自检异常：" + ex.Message,
+                    Advice = "请以管理员身份运行并重试。"
+                });
+            }
+            finally
+            {
+                Cursor = oldCursor;
+                if (btnEnvCheck != null) btnEnvCheck.Enabled = !_busy;
+            }
+            _lastEnvReport = rep;
+            foreach (EnvCheckItem item in rep.Items)
+                AppendLog("环境自检 [" + item.Badge + "] " + item.Name + "：" + item.Summary);
+            if (rep.HasFail)
+            {
+                AppendLog("环境自检存在未通过项，已暂停部署/构建。");
+                lblAction.ForeColor = ColRed;
+                lblAction.Text = "环境自检未通过，请先处理提示项。";
+            }
+            else if (rep.HasWarn)
+            {
+                lblAction.ForeColor = Color.FromArgb(255, 188, 95);
+                lblAction.Text = "环境自检通过，但有提醒项。";
+            }
+            else
+            {
+                lblAction.ForeColor = ColGreen;
+                lblAction.Text = "环境自检全部通过。";
+            }
+            if (showDialog)
+            {
+                using (EnvCheckDialog dlg = new EnvCheckDialog(rep))
+                    dlg.ShowDialog(this);
+            }
+            return rep;
+        }
+
+        private void OnEnvCheck()
+        {
+            if (_busy || _statusBusy) return;
+            RunEnvironmentCheck(rdoUsb.Checked, true);
+        }
+
+        private void CheckAutoRollbackNotice()
+        {
+            string notice = BootGuardState.ConsumeNotice();
+            if (string.IsNullOrEmpty(notice)) return;
+            AppendLog("检测到自动回滚保护通知：上次解锁启动未能进入 Windows，系统已自动恢复显示注册表并停止解锁链。");
+            MessageBox.Show(this, notice, "自动回滚保护已执行", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            _bootRollback = true;
+            UpdateModeUi();
+        }
+
+        private string EnvironmentWarningText(EnvReport rep)
+        {
+            if (rep == null) return "";
+            StringBuilder sb = new StringBuilder();
+            foreach (EnvCheckItem item in rep.Items)
+            {
+                if (item.Level != EnvCheckLevel.Warn) continue;
+                sb.AppendLine("  • " + item.Name + "：" + item.Summary);
+                if (!string.IsNullOrEmpty(item.Advice))
+                    sb.AppendLine("    " + item.Advice);
+            }
+            return sb.ToString();
         }
 
         private bool RequireVbiosFileIfSelected()
@@ -524,6 +670,9 @@ namespace Cmp30HxAllInOne
             if (rdoVbiosFile != null) rdoVbiosFile.Enabled = !_busy && !_statusBusy;
             if (btnVbiosGpuZ != null) btnVbiosGpuZ.Enabled = !_busy && !_statusBusy;
             if (btnVbiosPick != null) btnVbiosPick.Enabled = !_busy && !_statusBusy;
+            if (btnEnvCheck != null) btnEnvCheck.Enabled = !_busy && !_statusBusy;
+            if (btnPresetStable != null) btnPresetStable.Enabled = !_busy && !_statusBusy;
+            if (btnPresetFull != null) btnPresetFull.Enabled = !_busy && !_statusBusy;
         }
 
         private void RefreshStatus()
@@ -691,6 +840,14 @@ namespace Cmp30HxAllInOne
             }
 
             if (!RequireVbiosFileIfSelected()) return;
+            EnvReport env = RunEnvironmentCheck(false, false);
+            if (env.HasFail)
+            {
+                using (EnvCheckDialog dlg = new EnvCheckDialog(env))
+                    dlg.ShowDialog(this);
+                AppendLog("已取消：环境自检存在未通过项，未写入系统。");
+                return;
+            }
             if (!ConfirmSmUnlockSafety()) return;
             if (!ConfirmDisplayCleaningSafety()) return;
 
@@ -721,6 +878,12 @@ namespace Cmp30HxAllInOne
             }
             msg.AppendLine("显示输出开启时会同时生成并写入 VBIOS 覆盖和显示/RM profile。");
             msg.AppendLine("不刷写 SPI/VBIOS，不写 OTP。安装完成后需要重启生效。");
+            if (env.HasWarn)
+            {
+                msg.AppendLine();
+                msg.AppendLine("环境自检提醒（请确认已知悉）：");
+                msg.Append(EnvironmentWarningText(env));
+            }
             msg.AppendLine();
             msg.Append("是否继续？");
             MessageBoxIcon confirmIcon = chkDisplay.Checked ? MessageBoxIcon.Question : MessageBoxIcon.Warning;
@@ -760,6 +923,7 @@ namespace Cmp30HxAllInOne
                 }
                 else
                 {
+                    _bootRollback = false;
                     AppendLog("========== 部署完成，等待重启生效 ==========");
                     lblAction.ForeColor = ColGreen;
                     lblAction.Text = "部署完成，重启后生效。";
@@ -770,6 +934,7 @@ namespace Cmp30HxAllInOne
                         complete += "重要：显示输出解锁将在重启后生效。重启前请先完全关机、断开电源，清洁并检查显示器与 30HX 显卡的 DP/DVI 接口及线缆，确认无导电异物后再开机。\n\n";
                     if (opt.Sm)
                         complete += "提醒：开核会增加功耗和发热；如出现花屏、黑屏或不稳定，请停止使用并取消开核。\n\n";
+                    complete += "启动守卫：首次重启若未完成 Windows 握手，会自动恢复显示注册表快照、移除解锁启动项并切回 Windows；详情写入 boot-task.log。\n\n";
                     complete += "现在重启吗？";
                     if (MessageBox.Show(this, complete, "CMP 30HX", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                     {
@@ -887,6 +1052,14 @@ namespace Cmp30HxAllInOne
             }
             if (target == null) return;
 
+            EnvReport usbEnv = RunEnvironmentCheck(true, false);
+            if (usbEnv.HasFail)
+            {
+                using (EnvCheckDialog dlg = new EnvCheckDialog(usbEnv))
+                    dlg.ShowDialog(this);
+                AppendLog("已取消：环境自检存在未通过项，未制作 U 盘。");
+                return;
+            }
             if (!ConfirmSmUnlockSafety()) return;
             if (!ConfirmDisplayCleaningSafety(true)) return;
 
@@ -903,6 +1076,8 @@ namespace Cmp30HxAllInOne
                              "该 U 盘上的所有数据都会被清空，操作不可撤销。\n\n" +
                              "将写入的功能：" + DescribeOptions(opt) + "\n" +
                              "VBIOS 来源：" + (rdoVbiosFile.Checked ? "GPU-Z 导出文件 " + _vbiosFilePath : "NVAPI 自动读取") + "\n";
+            if (usbEnv.HasWarn)
+                confirm += "\n环境自检提醒（请确认已知悉）：\n" + EnvironmentWarningText(usbEnv) + "\n";
             if (!opt.Display)
                 confirm += "\n警告：显示输出解锁已关闭。从该 U 盘启动时 30HX 不会点亮显示器，请确保有核显或第二显卡。\n";
             if (systemInstalled)
