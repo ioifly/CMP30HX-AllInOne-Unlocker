@@ -7,6 +7,80 @@ Test environment:
 - Intel iGPU as secondary display.
     - Driver used during the tests: 32.0.16.2172 (621.72 RainCandy/CMP modified). The app does not check driver version, but runtime VBIOS extraction requires the driver to expose `NvAPI_GPU_GetVbiosImage`.
 
+## v1.5.0 USB boot deployment mode, zero-system-change build and boot-entry cleanup (2026-12-31)
+
+Release/installed executable: 29,264,384 B, `FileVersion 1.5.0.0`, SHA-256:
+
+```text
+5B7FF5AD2B786021A24DE60100A23BC41D40196563EACB44E009E194551AB30F
+```
+
+The installed copy at `C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe` had the same hash; `config.ini` recorded `version=1.5.0` and all five features on. No embedded EFI, firmware payload or VBIOS asset changed in this release. The display EFI asset remained 549,376 B, SHA-256 `9C40756DC0F438AD2BD52553C3A5A80C0B272546D48C758BFC63EDACC20923E3`. The physical test medium was a `Generic STORAGE DEVICE` 16 GB USB drive (MBR, FAT32, label `CMP30HX`).
+
+### Zero-system-change USB build
+
+`UsbRescue` was changed so that USB operation no longer writes `C:\ProgramData\CMP30HX-Unlocker\install.log`; messages are buffered and written at the end to `Tools\usb-build.log` on the USB. A build on an otherwise stock system was bracketed by elevated before/after snapshots (`snapshot-stock-before-final-usb.txt` / `snapshot-stock-after-final-usb.txt` in build evidence), covering:
+
+- the full `C:\ProgramData\CMP30HX-Unlocker` tree (absent before and after);
+- all managed ESP files under `Q:\` (missing before and after);
+- GPU class key values (`vbios` and all display/RM values absent both times);
+- every `CMP30HX-*`/`TEMP-*` scheduled task (none both times);
+- all firmware boot entries, `BootOrder`, `BootNext`, and system/ESP BCD views;
+- C:\Windows boot loader hashes.
+
+`Compare-Object` reported **no differences**. `rescue-build-info.txt` recorded `mode=USB-only` and `System changes: none...`; the build log and safety warnings were only in `E:\Tools\usb-build.log`. `--usb-build-silent E` completed with exit code 0; the GUI path uses the same `UsbRescue.CreateCore` code. The build still mounts the ESP only to read detection/status information.
+
+The final USB tree uses the exclusive display EFI path:
+
+```text
+chain-target.txt: \EFI\CMP30HX-USB\BOOTX64.EFI
+E:\EFI\CMP30HX-USB\BOOTX64.EFI  549,376 B  sha256 9C40756D...
+E:\EFI\30HX\BOOTX64.EFI          ABSENT
+```
+
+The legacy EFI's `chain-target.txt` pin tries the target path on every volume. During testing, sharing the internal `\EFI\30HX\BOOTX64.EFI` path caused an inserted USB to hijack the internal project boot: the USB display EFI and USB BCD became active, `bcdedit` showed the active store on E:, and the firmware boot-entry set was rewritten. Moving the USB display EFI to the exclusive path fixed this; the internal installer remains on `\EFI\30HX\BOOTX64.EFI`.
+
+### Pure USB boot and restoration to stock
+
+The project was fully uninstalled and the machine rebooted before the pure USB test. Stock state after reboot: CUDA **22 SM**, GPU display `Disabled/No`, BAR1 **64 MiB**, no installation directory/project ESP files/tasks/registry profile.
+
+1. With `BootNext` pointed (temporarily, for the test) at the firmware-enumerated USB entry, the final USB chain ran: `E:\loader.log` was written at 11:31:44 and `E:\EFI\40HX\LOGS\L0000001.LOG` at 11:31:46. The display log contained `CMPUNLOCKER-FEATURES: tpc=true media=true display=true`, `FUSE_SHADOWS ... sms=24`, `FUSE_FEATURES tpc=true media=true display=true`, `FUSE_DISPLAY_V2 READY` and `HANDOFF_READY Full`; the loader log contained the TPC mask `GPC0 ... mask=0x1`, `TPC-UNLOCK: POST` and `CMP30HX-GEN3: SUCCESS`.
+2. Windows entered via the USB chain with **no system installation present**. CUDA reported **24 SM**, BAR1 **8192 MiB**, GPU display `Disabled/No`, and no project install directory/ESP files/tasks/registry profile were created. The active BCD store was the internal ESP `Q:`, not the USB.
+3. `Gen3Set.exe --status` in the same pure USB-booted Windows reported `cur=Gen1 x16 max=Gen2 x16 cap=Gen2`; a runtime Gen3 request returned status `0x56` and failed. Windows display output and Gen3 therefore do not become effective in pure USB mode (they depend on the Windows profile/tasks that this mode deliberately does not write).
+4. A normal reboot without selecting the USB (BootNext cleared by firmware) returned to stock: CUDA **22 SM**, BAR1 **64 MiB**, display `Disabled/No`; the USB logs remained at 11:31:44/11:31:46; no project files/tasks/registry values were present.
+
+The physical USB was not physically unplugged by the automation; the normal-boot test used the same default Windows path with the USB present, and the build itself makes no system changes, so an unplugged USB produces the same stock boot. BitLocker recovery and other USB/mainboard combinations were not tested.
+
+### Final system deployment with the USB inserted
+
+After the pure test the final v1.5.0 build was installed to the system with all features on while the USB remained inserted. The final install (2026-12-31 11:34:57–11:35:05) recorded `old_slot_created=1`, old slot `Boot0000` (the internal Windows Boot Manager entry was `Boot0002`), and set `BootNext` to the project. The final boot at 11:36:
+
+- USB logs remained at 11:31 (USB not used);
+- internal `Q:\loader.log` updated at 11:36:06 and `Q:\EFI\40HX\LOGS\L0000001.LOG` at 11:36:08;
+- active BCD = internal `Q:`;
+- `boot-task.log`: `ARM old Boot0000 (guard=true)`;
+- CUDA **24 SM**, display **Enabled/Yes**, BAR1 **8192 MiB**, `Gen3Set --status` **Gen3 active x16**;
+- planned tasks Ready/SYSTEM: `CMP30HX-ChainBootNext`, `CMP30HX-Gen3Speed`; no `TEMP-*`.
+
+The final installed executable and USB tool both had SHA-256 `5B7FF5AD...`. The USB `rescue-build-info.txt` records the stock NVAPI image `3ac7eb34...` (326,656 B), padded Option ROM `107fab88...`, regenerated display override `585ecb87...` and patched display EFI `9c40756d...`.
+
+Evidence files (build workspace, not shipped): `.tools\usb-boot-test\snapshot-stock-*.txt`, `bootprobe-*.txt`, `E:\Tools\usb-build.log`, `.tools\feature-test\final-v150-evidence\verification.txt` (and copied internal display/loader logs), plus the pure and coexistence logs.
+
+### Uninstall boot-entry cleanup
+
+During the earlier v1.5.0 uninstall test, raw deletion of `BootXXXX` removed the project entry only temporarily: after the next boot the firmware restored `CMP30HX Unlock` (and it was first in `BootOrder`). `bcdedit /delete {GUID}` removed it persistently across a reboot. `UefiBoot.RemoveProjectEntriesWithBcdEdit()` now scans `bcdedit /enum firmware`, deletes project entries by GUID, and the uninstaller verifies both raw variables and BCD entries are gone. A synthetic `CMP30HX TEST ENTRY` was created, removed by the new method, and verified gone; the final uninstall check reported **0** `CMP30HX` entries in the firmware BCD view. The USB build itself does not add or remove firmware entries; a firmware-enumerated USB entry may appear simply because a bootable USB is inserted.
+
+### Recovery note from the hijack failure
+
+While reproducing and fixing the shared-path hijack, the test machine's internal Windows Boot Manager firmware entry was temporarily replaced by the USB boot manager. It was restored using the known GPT HD node of the internal ESP (disk 0 partition 1) and the internal BCD; internal boot was then verified with active BCD Q:, stock 22 SM, and no USB logs updated. This was test-environment recovery, not part of the USB mode's normal operation.
+
+### Not tested / limits
+
+- No physical unplugged-USB boot was performed by automation; normal default boot with the USB present and the zero-system-change snapshot verify the mechanism.
+- Pure USB mode does not provide Windows display output or Gen3; those require the system profile/tasks. NVDEC/NVENC is only verified via boot-stage fuse logs; no actual encode/decode workload was run.
+- BitLocker recovery, other USB drives/mainboards, DVI, dual 30HX, and the unresolved post-warm-reboot 4K160 display anomaly were not tested/fixed in this release.
+- The installed system deployment was restored after testing; this machine therefore needs “卸载 / 清理” to demonstrate unplugged default behavior with the currently inserted media.
+
 ## v1.4.1 pre-unlock masked-core detection and safety warnings (2026-12-31)
 
 Release/installed executable: 29,253,632 B, `FileVersion 1.4.1.0`, SHA-256:

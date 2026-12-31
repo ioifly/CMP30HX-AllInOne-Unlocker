@@ -33,6 +33,9 @@ namespace Cmp30HxAllInOne
         private CheckBox chkSm;
         private CheckBox chkMedia;
         private CheckBox chkDisplay;
+        private RadioButton rdoSystem;
+        private RadioButton rdoUsb;
+        private Label lblMode;
         private Button btnInstall;
         private Button btnRefresh;
         private Button btnGpuZ;
@@ -71,7 +74,7 @@ namespace Cmp30HxAllInOne
                 _scale = g.DpiX / 96f;
             }
             Text = "CMP 30HX 全功能一键解锁 v" + AppPaths.AppVersion;
-            ClientSize = Sz(900, 670);
+            ClientSize = Sz(900, 750);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -119,11 +122,35 @@ namespace Cmp30HxAllInOne
             statusGroup.Controls.Add(lblState);
             statusGroup.Controls.Add(lblEfi);
 
+            GroupBox modeGroup = new GroupBox();
+            modeGroup.Text = "部署方式";
+            modeGroup.ForeColor = ColText;
+            modeGroup.BackColor = ColPanel;
+            modeGroup.Location = Pt(24, 222);
+            modeGroup.Size = Sz(852, 72);
+            Controls.Add(modeGroup);
+
+            rdoSystem = MakeRadioButton("安装到本机系统（写 ESP / 注册表 / 任务）", 16, 24);
+            rdoUsb = MakeRadioButton("U 盘启动（只写 U 盘，不改本机系统）", 390, 24);
+            rdoSystem.Checked = true;
+            modeGroup.Controls.Add(rdoSystem);
+            modeGroup.Controls.Add(rdoUsb);
+
+            lblMode = new Label();
+            lblMode.AutoSize = false;
+            lblMode.AutoEllipsis = true;
+            lblMode.Location = Pt(16, 47);
+            lblMode.Size = Sz(820, 18);
+            lblMode.Font = new Font("Microsoft YaHei UI", 8.5f);
+            lblMode.ForeColor = ColDim;
+            lblMode.BackColor = ColPanel;
+            modeGroup.Controls.Add(lblMode);
+
             GroupBox featureGroup = new GroupBox();
             featureGroup.Text = "解锁功能";
             featureGroup.ForeColor = ColText;
             featureGroup.BackColor = ColPanel;
-            featureGroup.Location = Pt(24, 222);
+            featureGroup.Location = Pt(24, 304);
             featureGroup.Size = Sz(852, 172);
             Controls.Add(featureGroup);
 
@@ -161,14 +188,14 @@ namespace Cmp30HxAllInOne
             lblNote.Size = Sz(800, 36);
             featureGroup.Controls.Add(lblNote);
 
-            btnInstall = MakeButton("一键解锁并安装", 24, 404, 180, 44, ColAccent, Color.White, true);
-            btnConflict = MakeButton("冲突检测", 212, 407, 80, 38, ColButton, ColText, false);
-            btnRefresh = MakeButton("刷新状态", 298, 407, 80, 38, ColButton, ColText, false);
-            btnGpuZ = MakeButton("打开 GPU-Z", 384, 407, 95, 38, ColButton, ColText, false);
-            btnUsbRescue = MakeButton("U盘救援", 485, 407, 85, 38, ColButton, ColText, false);
-            btnUninstall = MakeButton("卸载 / 清理", 576, 407, 105, 38, ColButton, ColText, false);
-            btnReboot = MakeButton("重启电脑", 687, 407, 85, 38, ColButton, ColText, false);
-            btnOpenLog = MakeButton("打开日志", 778, 407, 80, 38, ColButton, ColText, false);
+            btnInstall = MakeButton("一键解锁并安装", 24, 486, 180, 44, ColAccent, Color.White, true);
+            btnConflict = MakeButton("冲突检测", 212, 489, 80, 38, ColButton, ColText, false);
+            btnRefresh = MakeButton("刷新状态", 298, 489, 80, 38, ColButton, ColText, false);
+            btnGpuZ = MakeButton("打开 GPU-Z", 384, 489, 95, 38, ColButton, ColText, false);
+            btnUsbRescue = MakeButton("U盘救援", 485, 489, 85, 38, ColButton, ColText, false);
+            btnUninstall = MakeButton("卸载 / 清理", 576, 489, 105, 38, ColButton, ColText, false);
+            btnReboot = MakeButton("重启电脑", 687, 489, 85, 38, ColButton, ColText, false);
+            btnOpenLog = MakeButton("打开日志", 778, 489, 80, 38, ColButton, ColText, false);
             Controls.Add(btnInstall);
             Controls.Add(btnConflict);
             Controls.Add(btnRefresh);
@@ -182,7 +209,7 @@ namespace Cmp30HxAllInOne
             lblAction.Text = "正在初始化...";
             lblAction.ForeColor = ColDim;
             lblAction.AutoSize = false;
-            lblAction.Location = Pt(24, 456);
+            lblAction.Location = Pt(24, 538);
             lblAction.Size = Sz(852, 22);
             lblAction.AutoEllipsis = true;
             Controls.Add(lblAction);
@@ -196,15 +223,15 @@ namespace Cmp30HxAllInOne
             logBox.BackColor = Color.FromArgb(12, 14, 18);
             logBox.ForeColor = Color.FromArgb(215, 220, 228);
             logBox.BorderStyle = BorderStyle.FixedSingle;
-            logBox.Location = Pt(24, 482);
+            logBox.Location = Pt(24, 564);
             logBox.Size = Sz(852, 154);
             Controls.Add(logBox);
 
             Label footer = new Label();
-            footer.Text = "不刷写 SPI / VBIOS，不写 OTP。安装时提取当前 VBIOS；显示开启时重建并写入显示覆盖。";
+            footer.Text = "不刷写 SPI / VBIOS，不写 OTP。U 盘模式只写 U 盘；系统部署会写 ESP、GPU 注册表和启动任务。";
             footer.ForeColor = ColDim;
             footer.AutoSize = true;
-            footer.Location = Pt(24, 642);
+            footer.Location = Pt(24, 724);
             Controls.Add(footer);
 
             toolTip = new ToolTip();
@@ -213,14 +240,16 @@ namespace Cmp30HxAllInOne
             toolTip.SetToolTip(chkSm, "由旧版解锁 EFI 的 TPC marker 与显示 EFI 的 fuse 阶段共同控制；取消后不会清除 TPC 屏蔽，恢复原厂 SM 数。启用前会检测当前可用 SM 数与 EFI 屏蔽记录，并弹出显卡损毁风险警告。");
             toolTip.SetToolTip(chkMedia, "由旧版解锁 EFI 的 media marker 与显示 EFI 的 fuse 阶段共同控制；取消后不会清除 NVDEC/NVENC 屏蔽。");
             toolTip.SetToolTip(chkDisplay, "通过显示 EFI 的 TU116 显示阶段并提供 VBIOS 覆盖；取消后不点亮 30HX 显示器、不启用显示阶段或写入显示 VBIOS/专用配置。请确保有核显或第二显卡。启用前必须确认显示器与显卡的 DP/DVI 接口已清洁无异物；异物短路可能烧毁显卡。");
-            toolTip.SetToolTip(btnUsbRescue, "制作 U 盘启动/救援盘：格式化所选可移动 U 盘，写入解锁 EFI 链与 Windows Boot Manager 副本；不会新增固件启动项。");
+            toolTip.SetToolTip(rdoSystem, "写入本机 ESP 的解锁/显示 EFI、GPU 注册表 profile 和计划任务；卸载前持续生效。");
+            toolTip.SetToolTip(rdoUsb, "U 盘启动模式：只格式化并写入所选可移动 U 盘，不写内部 ESP、GPU 注册表、计划任务或固件启动项。从主板启动菜单选择该 U 盘时生效；本机未安装系统解锁时，拔掉 U 盘正常启动即为默认。");
+            toolTip.SetToolTip(btnUsbRescue, "等同选择“U 盘启动”模式后制作：只写所选 U 盘，不修改本机系统。");
             toolTip.SetToolTip(btnConflict, "检测本机 40HX/P104 系列解锁软件的启动项、ESP、任务、服务、程序目录残留及其与本项目的冲突；可备份后清除或还原。");
 
-            btnInstall.Click += delegate { OnInstall(); };
+            btnInstall.Click += delegate { if (rdoUsb.Checked) OnUsbRescue(); else OnInstall(); };
             btnConflict.Click += delegate { OnConflictCheck(); };
             btnRefresh.Click += delegate { RefreshStatus(); };
             btnGpuZ.Click += delegate { OnOpenGpuZ(); };
-            btnUsbRescue.Click += delegate { OnUsbRescue(); };
+            btnUsbRescue.Click += delegate { rdoUsb.Checked = true; OnUsbRescue(); };
             btnUninstall.Click += delegate { OnUninstall(); };
             btnReboot.Click += delegate { OnReboot(); };
             btnOpenLog.Click += delegate { OnOpenLog(); };
@@ -233,9 +262,13 @@ namespace Cmp30HxAllInOne
             AppendLog("请先确认已安装可用的 CMP 30HX 驱动，并关闭 Secure Boot。");
             AppendLog("不再检查 VBIOS 版本；但驱动必须提供 NvAPI_GPU_GetVbiosImage。");
             AppendLog("支持制作 U 盘启动/救援盘；制作会格式化所选 U 盘，并从主板启动菜单选择该 U 盘启动。");
+            AppendLog("U 盘启动模式只写 U 盘：不修改内部 ESP、GPU 注册表、计划任务或固件启动项；正常不选该 U 盘则按原系统启动。");
             AppendLog("支持 40HX/P104 解锁软件残留与冲突检测；清除前会自动备份，可还原上次清理。");
             AppendLog("安全提示：部署前会检测开核核心屏蔽状态并弹出风险警告；显示解锁前必须确认接口清洁无异物。");
+            rdoSystem.CheckedChanged += delegate { UpdateModeUi(); };
+            rdoUsb.CheckedChanged += delegate { UpdateModeUi(); };
             LoadInstalledOptions();
+            UpdateModeUi();
         }
 
         private Label MakeStatusLabel(int x, int y, int w, int h)
@@ -259,6 +292,17 @@ namespace Cmp30HxAllInOne
             c.BackColor = ColPanel;
             c.Location = Pt(x, y);
             return c;
+        }
+
+        private RadioButton MakeRadioButton(string text, int x, int y)
+        {
+            RadioButton r = new RadioButton();
+            r.Text = text;
+            r.AutoSize = true;
+            r.ForeColor = ColText;
+            r.BackColor = ColPanel;
+            r.Location = Pt(x, y);
+            return r;
         }
 
         private Button MakeButton(string text, int x, int y, int w, int h, Color back, Color fore, bool bold)
@@ -328,6 +372,34 @@ namespace Cmp30HxAllInOne
             return parts.Count == 0 ? "未选择任何解锁功能" : string.Join("、", parts.ToArray());
         }
 
+        private void UpdateModeUi()
+        {
+            if (rdoUsb == null || lblMode == null || btnInstall == null) return;
+            bool usb = rdoUsb.Checked;
+            bool haveStatus = _lastStatus != null;
+            bool installed = haveStatus && _lastStatus.ToolInstalled;
+            if (!haveStatus)
+            {
+                lblMode.Text = "本机状态：正在检测...";
+                lblMode.ForeColor = ColDim;
+            }
+            else if (installed)
+            {
+                lblMode.Text = usb
+                    ? "本机状态：已安装系统解锁。U 盘模式不会移除它；拔掉 U 盘后仍会按现有系统安装生效，恢复默认需先“卸载 / 清理”。"
+                    : "本机状态：已安装系统解锁（部署会写入 ESP、GPU 注册表和计划任务）。";
+                lblMode.ForeColor = usb ? ColRed : ColDim;
+            }
+            else
+            {
+                lblMode.Text = usb
+                    ? "本机状态：未安装系统解锁。只写 U 盘，拔盘正常启动即默认；注意 Windows 内显示输出与 Gen3 不生效（需系统 profile）。"
+                    : "本机状态：未安装系统解锁。将写入 ESP、GPU 注册表和计划任务。";
+                lblMode.ForeColor = usb ? ColAccent : ColGreen;
+            }
+            btnInstall.Text = usb ? "一键写入 U 盘启动" : (installed ? "重新部署 / 修复" : "一键解锁并安装");
+        }
+
         private void AppendLog(string message)
         {
             if (logBox == null || logBox.IsDisposed) return;
@@ -365,6 +437,8 @@ namespace Cmp30HxAllInOne
             chkSm.Enabled = !_busy && !_statusBusy;
             chkMedia.Enabled = !_busy && !_statusBusy;
             chkDisplay.Enabled = !_busy && !_statusBusy;
+            if (rdoSystem != null) rdoSystem.Enabled = !_busy && !_statusBusy;
+            if (rdoUsb != null) rdoUsb.Enabled = !_busy && !_statusBusy;
         }
 
         private void RefreshStatus()
@@ -438,7 +512,7 @@ namespace Cmp30HxAllInOne
             lblEfi.ForeColor = (st.EfiSummary.IndexOf("sms=24", StringComparison.OrdinalIgnoreCase) >= 0) ? ColGreen : ColDim;
 
             _installAllowed = st.GpuFound && !st.SecureBoot && !string.IsNullOrEmpty(st.ClassKey);
-            btnInstall.Text = st.ToolInstalled ? "重新部署 / 修复" : "一键解锁并安装";
+            UpdateModeUi();
 
             if (st.Error != "")
             {
@@ -504,8 +578,13 @@ namespace Cmp30HxAllInOne
 
         private bool ConfirmDisplayCleaningSafety()
         {
+            return ConfirmDisplayCleaningSafety(false);
+        }
+
+        private bool ConfirmDisplayCleaningSafety(bool usbMode)
+        {
             if (!chkDisplay.Checked) return true;
-            string body = SafetyWarnings.BuildDisplayConfirmation();
+            string body = SafetyWarnings.BuildDisplayConfirmation(usbMode);
             DialogResult result = MessageBox.Show(this, body, "显示输出解锁前 / 接口清洁警告",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             if (result != DialogResult.Yes)
@@ -683,26 +762,27 @@ namespace Cmp30HxAllInOne
             if (_busy || _statusBusy) return;
             if (!_installAllowed)
             {
-                MessageBox.Show(this, "当前不能制作 U 盘救援盘。\n\n请先连接 CMP 30HX、安装可用驱动，并在 BIOS 中关闭 Secure Boot。",
+                MessageBox.Show(this, "当前不能制作 U 盘启动盘。\n\n请先连接 CMP 30HX、安装可用驱动，并在 BIOS 中关闭 Secure Boot。",
                     "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (!chkGen3.Checked && !chkRebar.Checked && !chkSm.Checked && !chkMedia.Checked && !chkDisplay.Checked)
             {
-                MessageBox.Show(this, "请至少选择一项解锁功能后再制作 U 盘救援盘。", "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "请至少选择一项解锁功能后再制作 U 盘启动盘。", "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
+            bool systemInstalled = _lastStatus != null && _lastStatus.ToolInstalled;
             List<RemovableDriveInfo> drives = UsbRescue.ListRemovableDrives();
             if (drives.Count == 0)
             {
-                MessageBox.Show(this, "未检测到可移动 U 盘。\n\n请插入 U 盘，确认它已在资源管理器中分配盘符，然后再点击“U盘救援”。",
+                MessageBox.Show(this, "未检测到可移动 U 盘。\n\n请插入 U 盘，确认它已在资源管理器中分配盘符，然后重试。",
                     "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
             RemovableDriveInfo target = null;
-            using (UsbRescueDialog dlg = new UsbRescueDialog(drives))
+            using (UsbRescueDialog dlg = new UsbRescueDialog(drives, systemInstalled))
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 target = dlg.SelectedDrive;
@@ -710,7 +790,7 @@ namespace Cmp30HxAllInOne
             if (target == null) return;
 
             if (!ConfirmSmUnlockSafety()) return;
-            if (!ConfirmDisplayCleaningSafety()) return;
+            if (!ConfirmDisplayCleaningSafety(true)) return;
 
             InstallOptions opt = new InstallOptions();
             opt.Gen3 = chkGen3.Checked;
@@ -719,20 +799,26 @@ namespace Cmp30HxAllInOne
             opt.Media = chkMedia.Checked;
             opt.Display = chkDisplay.Checked;
 
-            string confirm = "即将格式化 " + target.Display + "。\n\n" +
+            string confirm = "U 盘启动模式：只写入该 U 盘，不修改本机系统。\n\n" +
+                             "即将格式化 " + target.Display + "。\n\n" +
                              "该 U 盘上的所有数据都会被清空，操作不可撤销。\n\n" +
                              "将写入的功能：" + DescribeOptions(opt) + "\n";
             if (!opt.Display)
                 confirm += "\n警告：显示输出解锁已关闭。从该 U 盘启动时 30HX 不会点亮显示器，请确保有核显或第二显卡。\n";
-            confirm += "\n确认继续制作 U 盘启动/救援盘吗？";
+            if (systemInstalled)
+                confirm += "\n注意：本机当前已安装系统解锁，本模式不会移除它；拔掉 U 盘后仍会按现有系统安装生效。要恢复默认，请先执行“卸载 / 清理”。\n";
+            else
+                confirm += "\n本机当前未安装系统解锁：不会写入 ESP、注册表、计划任务或固件启动项；拔掉 U 盘并正常启动即为默认状态。\n" +
+                           "注意：纯 U 盘模式不会安装 Windows 显示/Gen3 profile；进入 Windows 后显示输出和 Gen3 不生效（24 SM 与 8 GiB ReBAR 实测可保持）。\n";
+            confirm += "\n确认继续制作 U 盘启动盘吗？";
             if (MessageBox.Show(this, confirm, "确认格式化 U 盘", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 return;
 
             _busy = true;
             UpdateButtons();
             lblAction.ForeColor = ColAccent;
-            lblAction.Text = "正在制作 U 盘救援盘，请勿拔出 U 盘...";
-            AppendLog("========== 开始制作 U 盘启动/救援盘 ==========");
+            lblAction.Text = "正在写入 U 盘启动盘，请勿拔出 U 盘...";
+            AppendLog("========== 开始制作 U 盘启动盘（只写 U 盘，不改本机系统） ==========");
 
             BackgroundWorker bw = new BackgroundWorker();
             bw.DoWork += delegate(object s, DoWorkEventArgs e)
@@ -747,27 +833,32 @@ namespace Cmp30HxAllInOne
                 Exception ex = e.Result as Exception;
                 if (ex != null)
                 {
-                    AppendLog("U 盘救援盘制作失败: " + ex.Message);
+                    AppendLog("U 盘启动盘制作失败: " + ex.Message);
                     lblAction.ForeColor = ColRed;
-                    lblAction.Text = "U 盘救援盘制作失败: " + ex.Message;
-                    MessageBox.Show(this, "制作 U 盘救援盘失败：\n\n" + ex.Message +
+                    lblAction.Text = "U 盘启动盘制作失败: " + ex.Message;
+                    MessageBox.Show(this, "制作 U 盘启动盘失败：\n\n" + ex.Message +
                         "\n\n详细信息已写入日志。\n请确认该 U 盘没有写保护，也没有被资源管理器或其他程序占用。",
                         "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 else
                 {
-                    AppendLog("========== U 盘启动/救援盘制作完成 ==========");
+                    AppendLog("========== U 盘启动盘制作完成（本机系统未被修改） ==========");
                     lblAction.ForeColor = ColGreen;
-                    lblAction.Text = "U 盘救援盘制作完成。";
+                    lblAction.Text = "U 盘启动盘制作完成，本机系统未被修改。";
                     MessageBox.Show(this,
-                        "U 盘启动/救援盘制作完成。\n\n" +
-                        "• 请在关闭 Secure Boot 后，重启并从主板启动菜单选择该 U 盘的 UEFI 启动项。\n" +
+                        "U 盘启动盘制作完成。\n\n" +
+                        "• 只写入了 U 盘：内部 ESP、GPU 注册表 profile/vbios、计划任务、本机安装目录和固件启动项均未被本次操作修改。\n" +
+                        "• 请在关闭 Secure Boot 后，重启并从主板启动菜单选择该 U 盘的 UEFI 启动项；不选择该 U 盘则按原系统启动。\n" +
                         "• 启动链：旧版解锁 EFI → 显示解锁 EFI → 本机 Windows。\n" +
-                        "• 未添加固件启动项，内部 ESP 的启动链未被修改。\n" +
+                        (systemInstalled
+                            ? "• 注意：本机此前已安装系统解锁，本模式不会移除它；拔掉 U 盘后仍会按现有安装生效。要恢复默认，请先“卸载 / 清理”并重启。\n"
+                            : "• 本机当前未安装系统解锁；拔掉 U 盘并正常启动即为默认状态。\n" +
+                              "• 注意：纯 U 盘模式不安装 Windows 显示/Gen3 profile；进入 Windows 后显示输出和 Gen3 不生效（24 SM 与 8 GiB ReBAR 实测可保持）。\n") +
                         "• BitLocker 系统从 U 盘启动时可能要求输入恢复密钥。\n\n" +
-                        "• 使用该 U 盘从 30HX 启动前，请先完全关机、断开电源，清洁并检查显示器与显卡的 DP/DVI 接口及线缆，确认无导电异物。\n\n" +
+                        "• 使用该 U 盘从 30HX 启动前，请先完全关机、断开电源，清洁并检查显示器与显卡的 DP/DVI 接口及线缆，确认无导电异物。\n" +
+                        "• 构建日志与安全提示保存在 U 盘 Tools\\usb-build.log。\n\n" +
                         "可以安全弹出 U 盘。",
-                        "U 盘救援盘制作完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        "U 盘启动盘制作完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             };
             bw.RunWorkerAsync();

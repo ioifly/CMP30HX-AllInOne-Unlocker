@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -394,6 +396,119 @@ namespace Cmp30HxAllInOne
                 Thread.Sleep(150);
             }
             return removed;
+        }
+
+        /// <summary>
+        /// Raw BootXXXX deletion alone can be re-created by the firmware from the
+        /// BCD firmware application object on the next boot. Ask bcdedit to delete
+        /// firmware entries whose description contains CMP30HX as well.
+        /// </summary>
+        public static int RemoveProjectEntriesWithBcdEdit()
+        {
+            int removed = 0;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                List<string> guids = FindProjectBcdGuids();
+                if (guids.Count == 0) break;
+                foreach (string guid in guids)
+                {
+                    try
+                    {
+                        int code;
+                        RunBcdEdit("/delete " + guid, out code);
+                        if (code == 0) removed++;
+                    }
+                    catch { }
+                }
+                Thread.Sleep(200);
+            }
+            return removed;
+        }
+
+        public static bool ProjectBcdEntriesPresent()
+        {
+            return FindProjectBcdGuids().Count > 0;
+        }
+
+        private static List<string> FindProjectBcdGuids()
+        {
+            List<string> result = new List<string>();
+            int code;
+            string text = RunBcdEdit("/enum firmware", out code);
+            if (string.IsNullOrEmpty(text)) return result;
+            string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            List<string> block = new List<string>();
+            for (int i = 0; i <= lines.Length; i++)
+            {
+                string line = i < lines.Length ? lines[i] : "";
+                if (line.Trim().Length == 0)
+                {
+                    InspectBcdBlock(block, result);
+                    block.Clear();
+                }
+                else
+                {
+                    block.Add(line);
+                }
+            }
+            return result;
+        }
+
+        private static void InspectBcdBlock(List<string> block, List<string> result)
+        {
+            if (block == null || block.Count == 0) return;
+            bool hasProject = false;
+            string firstGuid = null;
+            foreach (string line in block)
+            {
+                if (line.IndexOf("CMP30HX", StringComparison.OrdinalIgnoreCase) >= 0) hasProject = true;
+                if (firstGuid == null)
+                {
+                    int start = line.IndexOf('{');
+                    int end = start >= 0 ? line.IndexOf('}', start + 1) : -1;
+                    if (start >= 0 && end > start + 1)
+                    {
+                        string g = line.Substring(start, end - start + 1);
+                        Guid parsed;
+                        if (Guid.TryParse(g, out parsed)) firstGuid = g;
+                    }
+                }
+            }
+            if (!hasProject || firstGuid == null) return;
+            if (!result.Contains(firstGuid)) result.Add(firstGuid);
+        }
+
+        private static string RunBcdEdit(string args, out int exitCode)
+        {
+            exitCode = -1;
+            string exe = Path.Combine(Environment.SystemDirectory, "bcdedit.exe");
+            if (!File.Exists(exe)) return "";
+            ProcessStartInfo psi = new ProcessStartInfo();
+            psi.FileName = exe;
+            psi.Arguments = args;
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = false;
+            using (Process p = Process.Start(psi))
+            {
+                if (p == null) return "";
+                byte[] bytes;
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    p.StandardOutput.BaseStream.CopyTo(ms);
+                    bytes = ms.ToArray();
+                }
+                if (!p.WaitForExit(30000))
+                {
+                    try { p.Kill(); } catch { }
+                    return "";
+                }
+                exitCode = p.ExitCode;
+                if (bytes.Length >= 2 && bytes[1] == 0)
+                    return Encoding.Unicode.GetString(bytes);
+                return Encoding.Default.GetString(bytes);
+            }
         }
 
         private static bool RawContainsProjectMarker(byte[] raw)

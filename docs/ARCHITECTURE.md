@@ -84,9 +84,9 @@ The installer does not install or modify a driver, does not flash the VBIOS/SPI,
 - `Installer.Install` repeats the SM detection and appends the detection summary, the GPU-damage warning and the display-cleaning warning to `install.log` when the corresponding option is enabled. The `--install-silent` CLI does not show dialogs; it logs the same information with a note that the GUI requires confirmation.
 - The main form adds a persistent red safety label beside the feature checkboxes and logs a safety line at startup. Completion messages remind the user to power off and clean connectors before the next boot and to stop if instability appears.
 
-## USB boot/rescue builder (v1.2.0)
+## USB boot builder (v1.2.0; v1.5.0 adds USB-only deployment mode)
 
-The GUI button `U盘救援` invokes `UsbRescue.Create` after an explicit drive selection and format confirmation. Since v1.4.1 the GUI also calls the two safety confirmations (when SM/display are checked) before staging and formatting. The required sequence is:
+Since v1.5.0 the main deployment-mode selector has `U盘启动` (write the USB only, no system changes) alongside system installation. The existing `U盘救援` button is a shortcut that selects USB mode and runs the same `UsbRescue.Create` flow. After an explicit drive selection and format confirmation, the GUI calls the two safety confirmations when SM/display are checked, before staging and formatting. The required sequence is:
 
 1. Validate that the process is elevated and the target is a removable volume with a drive letter (except for the internal test-only non-removable override).
 2. Build and validate the complete staging tree **before** touching the USB:
@@ -95,26 +95,36 @@ The GUI button `U盘救援` invokes `UsbRescue.Create` after an explicit drive s
    - patch the display EFI template with that FWSEC;
    - write `\EFI\30HX\FEATURES.CFG` from the current GUI options and synchronize the TPC/media markers;
    - write the legacy EFI at both `\EFI\Boot\BOOTX64.EFI` and `\EFI\CMP30HX\CMP30HX.EFI`;
-   - copy the legacy payloads, markers, `tx.ini`, and a `chain-target.txt` pointing to `\EFI\30HX\BOOTX64.EFI`;
+   - write the rebuilt display EFI to the USB-only path `\EFI\CMP30HX-USB\BOOTX64.EFI` (`AppPaths.UsbDisplayEfiPath`) and a `chain-target.txt` pointing to that path. The internal deployment keeps `\EFI\30HX\BOOTX64.EFI`;
+   - copy the legacy payloads, markers, `tx.ini`, and the staged display EFI chain;
    - include a copy of the running tool, licenses, build info, and a USB readme.
 3. Format the selected USB volume as FAT32 (Windows `Format-Volume`, quick format, label `CMP30HX`).
 4. Run `bcdboot <Windows> /s <Drive>: /f UEFI` to write the Windows Boot Manager/BCD to the USB. The `/s` option targets a custom volume and does **not** add a firmware boot entry; this was verified with a before/after firmware boot-manager enumeration on a temporary VHD.
 5. Copy the staged chain over the USB volume. The stage has no `\EFI\Microsoft`, so the bcdboot-generated Windows Boot Manager/BCD is preserved.
-6. Verify the required files and `chain-target.txt`; log the result.
+6. Verify the required files and `chain-target.txt`; log the result. All session messages are written to `Tools\usb-build.log` on the USB at the end (and a failure line if formatting already happened); the builder does not write `install.log` or create `C:\ProgramData\CMP30HX-Unlocker`.
 
 The resulting USB boot flow is:
 
 ```text
 firmware USB boot (or generic \EFI\Boot fallback)
   └─ \EFI\Boot\BOOTX64.EFI               legacy unlock EFI
-        └─ \EFI\30HX\BOOTX64.EFI         display unlock EFI
+        └─ \EFI\CMP30HX-USB\BOOTX64.EFI  display unlock EFI (USB-only path)
               └─ \EFI\Microsoft\Boot\bootmgfw.efi   Windows Boot Manager from the USB
                     └─ \Windows\system32\winload.efi  installed Windows (BCD osdevice = C:)
 ```
 
-The display EFI's `handoff.rs` prefers `\EFI\Microsoft\Boot\bootmgfw.efi` on its own volume, which is why the USB gets a bcdboot-generated copy. If that file is absent, the display EFI can search other volumes, but the rescue flow deliberately makes the USB self-contained.
+The exclusive display path is required because the legacy loader's `chain-target.txt` pin tries the target on **every volume first**. If the USB also wrote `\EFI\30HX\BOOTX64.EFI`, an inserted USB could be selected by the internal legacy EFI, causing the USB display EFI/USB BCD to take over the internal boot and rewriting firmware boot entries. The internal installer keeps `\EFI\30HX\BOOTX64.EFI`; the USB only contains `\EFI\CMP30HX-USB\BOOTX64.EFI`. With this separation, the internal chain still boots from the internal ESP when the USB is inserted (verified: USB logs unchanged, active BCD Q:).
 
-The builder writes no UEFI Boot variables (`BootXXXX`, `BootOrder`, `BootNext`) and does not mount or modify the internal ESP. It does not write the Windows registry VBIOS override or the Windows startup tasks; those remain part of the existing internal installation. The USB boot chain still includes the display EFI when `DISPLAY=0` because that image also performs the fuse/Windows handoff; its display stage is skipped by the feature file. A Windows system partition that cannot boot cannot be repaired by this USB; the USB only provides a boot chain into an otherwise available Windows installation.
+The display EFI's `handoff.rs` prefers `\EFI\Microsoft\Boot\bootmgfw.efi` on its own volume, which is why the USB gets a bcdboot-generated copy. If that file is absent, the display EFI can search other volumes, but the flow deliberately makes the USB self-contained.
+
+The builder writes no UEFI Boot variables (`BootXXXX`, `BootOrder`, `BootNext`), does not write the internal ESP and does not create or modify `C:\ProgramData\CMP30HX-Unlocker`. It does not write the Windows registry VBIOS override or Windows startup tasks; those remain part of the existing internal installation. The USB boot chain still includes the display EFI when `DISPLAY=0` because that image also performs the fuse/Windows handoff; its display stage is skipped by the feature file. A Windows system partition that cannot boot cannot be repaired by this USB; the USB only provides a boot chain into an otherwise available Windows installation.
+
+### USB-only mode behavior (v1.5.0)
+
+- The USB builder exposes the same `AppPaths.UsbDisplayEfiPath` constant used by its verification. The legacy EFI chain still reads `\EFI\30HX\FEATURES.CFG` from the USB root; the display EFI runs from its USB-only directory.
+- Pure USB boot (no internal deployment) was tested on a physical 16 GB drive. Windows entered with **24 SM** (CUDA) and **8 GiB BAR1**, but display `Disabled/No` and Gen3 `Gen1`/`max Gen2` (Gen3 request `0x56`): display and Gen3 require the Windows VBIOS/RM profile and Gen3 startup task that USB-only mode deliberately does not write. The boot-stage display EFI log still shows the TPC/media/display stages executed.
+- A normal Windows boot with no internal project deployment and without selecting the USB returns to stock (22 SM, 64 MiB BAR1, display off). If an internal deployment exists, USB mode does not remove it; the GUI shows a red warning and unplugging the USB does not restore stock until `卸载 / 清理` is run.
+- `Program.cs` accepts `--usb-build-silent <drive> [gen3=1,rebar=1,sm=1,media=1,display=1]` for scripted builds; it has no interactive safety confirmation and formats the removable drive. The USB builder logs the detection result and warnings to the USB log. `Installer.Uninstall` now also calls `UefiBoot.RemoveProjectEntriesWithBcdEdit()` because raw `BootXXXX` deletion alone can be undone by the firmware from the BCD firmware application object on the next boot.
 
 ## Conflict detection, cleanup and restore (v1.3.0)
 
@@ -153,7 +163,7 @@ The 40HX default fallback is handled separately: `bootx64.efi.40hx.bak` must be 
 `Installer.Uninstall` now clears the project rather than retaining backups:
 
 1. Remove the four project/legacy tasks (`CMP30HX-ChainBootNext`, `CMP30HX-Gen3Speed`, `CMP30HX-DisplayBootNext`, `CMP30HX-PCIe-Speed`) and verify they are gone.
-2. Remove all firmware entries whose raw data contains `CMP30HX`, update `BootOrder`, repeat to handle read/write races, and verify no project entry remains. `BootNext` is then set to Windows.
+2. Remove all firmware entries whose raw data contains `CMP30HX`, update `BootOrder`, repeat to handle read/write races, then call `bcdedit /enum firmware` and delete corresponding BCD firmware-application entries by GUID (`UefiBoot.RemoveProjectEntriesWithBcdEdit`). Raw `BootXXXX` deletion alone was observed to be undone by the firmware on the next boot. Verify no project raw or BCD entry remains. `BootNext` is then set to Windows.
 3. Delete managed ESP files, `loader.log`, shared display logs `L*.LOG`, and the project directories `\EFI\CMP30HX` and `\EFI\30HX` (including old `.bak` files). `\EFI\40HX\REBAR.CFG` is deliberately left for the 40HX tool/conflict detector.
 4. Remove the GPU display/RM registry values and `vbios`.
 5. Delete the legacy `C:\ProgramData\cmp-display` directory (the installed `Gen3Set.exe --status` can recreate it while installed; it is removed after the project tasks are gone).
@@ -196,9 +206,11 @@ See [VERIFICATION.md](VERIFICATION.md).
 - Boot guard relies on display EFI logs; no separate watchdog service.
 - v1.3.0 uninstall removes the project/legacy tasks, ESP files, firmware entries, GPU profile values and old display installer directory; it does not restore pre-install third-party state or delete distribution copies outside the installation directory. Backups/logs are no longer retained.
 - Conflict detection covers known/common 40HX/P104 remnants and common program search roots only; it is not a comprehensive forensic scanner. 40HX GPU-level display/power registry profile and P104Unlock `.state` recovery data are handled cautiously and documented in the README.
-- The v1.2.0 USB builder requires a mounted removable volume with a drive letter, Windows `Format-Volume` FAT32 support, and `bcdboot`. It has been exercised on a temporary VHD but not yet on a physical USB drive or an actual USB UEFI boot.
+- The USB builder requires a mounted removable volume with a drive letter, Windows `Format-Volume` FAT32 support, and `bcdboot`. It was exercised on a temporary VHD in v1.2.0 and on a physical 16 GB USB drive (pure USB boot plus an internal-deployment coexistence test) in v1.5.0; other drives/firmware/BitLocker cases are untested.
 - The USB builder does not add firmware boot entries, so starting from the USB depends on the motherboard's firmware boot menu/enumeration of the device.
 - v1.4.0 verified the 24SM/video/display switches with real reboots, CUDA SM counts, fuse register logs and EFI logs; no actual media playback/encode workload was run. No physical USB boot was tested for the new feature file.
 - The final all-on boot used the final EFI and all-on configuration; the installed UI executable was subsequently updated to the release build with a shortened hint text only.
 - v1.4.1 pre-unlock detection is advisory software inspection (CUDA current SM count plus EFI/loader log masks), not a direct fuse measurement; it can be ambiguous if logs are unavailable/stale or the card was already unlocked by another tool. Silent installs do not show interactive confirmation; the warnings do not prevent deployment when the user answers Yes. No hardware-damage experiment was performed. No EFI/VBIOS/firmware asset changed in v1.4.1.
 - A transient 4K160 display anomaly after warm reboots was observed on the test machine; it was not fixed in v1.4.1 (out of scope) and final verification used a cold boot.
+- v1.5.0 USB-only mode does not provide Windows display output or Gen3: those require the VBIOS/RM registry profile and Gen3 startup task omitted by design. It does not remove an existing internal deployment, so unplugging the USB restores stock only when no internal deployment is present. NVDEC/NVENC was verified only by boot-stage fuse logs, not a workload.
+- The legacy loader's chain-target pin scans every volume, so the USB display EFI must stay on `\EFI\CMP30HX-USB\BOOTX64.EFI`. Old v1.2–v1.4 USB images with `\EFI\30HX\BOOTX64.EFI` should be rebuilt.

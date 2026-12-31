@@ -26,6 +26,11 @@ namespace Cmp30HxAllInOne
         }
 
         public UsbRescueDialog(IList<RemovableDriveInfo> drives)
+            : this(drives, false)
+        {
+        }
+
+        public UsbRescueDialog(IList<RemovableDriveInfo> drives, bool systemInstalled)
         {
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
             {
@@ -38,7 +43,7 @@ namespace Cmp30HxAllInOne
             ShowInTaskbar = false;
             ShowIcon = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = Sz(600, 444);
+            ClientSize = Sz(600, 452);
             BackColor = ColBg;
             ForeColor = ColText;
             Font = new Font("Microsoft YaHei UI", 9.5f);
@@ -54,26 +59,31 @@ namespace Cmp30HxAllInOne
             Controls.Add(title);
 
             Label desc = new Label();
-            desc.Text = "将写入：当前 CMP 30HX 解锁 UEFI 链、按当前 VBIOS 重建的显示 EFI、Windows Boot Manager 副本；功能开关采用主界面当前勾选。\r\n" +
+            desc.Text = "只写入所选 U 盘：解锁 EFI 链、显示 EFI、功能开关和 Windows Boot Manager 副本。\r\n" +
+                        "不写内部 ESP、GPU 注册表 profile/vbios、计划任务或固件启动项（含 BootOrder/BootNext）。\r\n" +
                         "启动顺序：旧版解锁 EFI → 显示解锁 EFI → 本机 Windows。\r\n" +
-                        "不写入固件启动项，也不改写内部 ESP。";
+                        (systemInstalled
+                            ? "注意：本机已安装系统解锁；本模式不会移除它，拔盘后仍按现有安装生效。恢复默认需先“卸载 / 清理”并重启。\r\n" +
+                              "本机已有 profile/任务会继续生效。"
+                            : "本机未安装系统解锁；拔盘正常启动即默认。\r\n" +
+                              "纯 U 盘模式在 Windows 内不启用显示输出与 Gen3（需系统 profile）；24 SM/8 GiB ReBAR 实测可保持。");
             desc.Location = Pt(24, 56);
-            desc.Size = Sz(552, 96);
-            desc.Font = new Font("Microsoft YaHei UI", 9f);
-            desc.ForeColor = ColDim;
+            desc.Size = Sz(552, 112);
+            desc.Font = new Font("Microsoft YaHei UI", 8.5f);
+            desc.ForeColor = systemInstalled ? ColRed : ColDim;
             desc.BackColor = Color.Transparent;
             Controls.Add(desc);
 
             Label driveLabel = new Label();
             driveLabel.Text = "目标 U 盘（仅列出可移动磁盘）";
-            driveLabel.Location = Pt(24, 160);
+            driveLabel.Location = Pt(24, 176);
             driveLabel.Size = Sz(552, 20);
             driveLabel.ForeColor = ColText;
             driveLabel.BackColor = Color.Transparent;
             Controls.Add(driveLabel);
 
             cboDrives = new ComboBox();
-            cboDrives.Location = Pt(24, 184);
+            cboDrives.Location = Pt(24, 200);
             cboDrives.Size = Sz(552, 28);
             cboDrives.DropDownStyle = ComboBoxStyle.DropDownList;
             cboDrives.FlatStyle = FlatStyle.Flat;
@@ -88,7 +98,7 @@ namespace Cmp30HxAllInOne
 
             Label warning = new Label();
             warning.Text = "警告：格式化将清空所选 U 盘的全部数据，请先备份。";
-            warning.Location = Pt(24, 224);
+            warning.Location = Pt(24, 240);
             warning.Size = Sz(552, 24);
             warning.Font = new Font("Microsoft YaHei UI", 9f);
             warning.ForeColor = ColRed;
@@ -97,7 +107,7 @@ namespace Cmp30HxAllInOne
 
             chkConfirm = new CheckBox();
             chkConfirm.Text = "我已备份数据，并确认将所选 U 盘格式化为 FAT32。";
-            chkConfirm.Location = Pt(24, 258);
+            chkConfirm.Location = Pt(24, 274);
             chkConfirm.Size = Sz(552, 26);
             chkConfirm.ForeColor = ColText;
             chkConfirm.BackColor = ColBg;
@@ -106,18 +116,18 @@ namespace Cmp30HxAllInOne
             Label foot = new Label();
             foot.Text = "启动前请关闭 Secure Boot。BitLocker 系统从 U 盘启动时可能要求输入恢复密钥。\r\n" +
                         "FAT32 单文件上限 4 GB；仅使用当前显卡 VBIOS 构建，更换 VBIOS 后需重新制作。";
-            foot.Location = Pt(24, 292);
-            foot.Size = Sz(552, 50);
+            foot.Location = Pt(24, 306);
+            foot.Size = Sz(552, 74);
             foot.Font = new Font("Microsoft YaHei UI", 8.5f);
             foot.ForeColor = ColDim;
             foot.BackColor = Color.Transparent;
             Controls.Add(foot);
 
-            btnCancel = MakeButton("取消", 326, 386, 90, 36, ColButton, ColText, false);
+            btnCancel = MakeButton("取消", 326, 404, 90, 36, ColButton, ColText, false);
             btnCancel.DialogResult = DialogResult.Cancel;
             Controls.Add(btnCancel);
 
-            btnOk = MakeButton("格式化并制作", 426, 386, 150, 36, ColAccent, Color.White, true);
+            btnOk = MakeButton("格式化并制作", 426, 404, 150, 36, ColAccent, Color.White, true);
             btnOk.Enabled = false;
             Controls.Add(btnOk);
 

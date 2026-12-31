@@ -23,9 +23,19 @@ namespace Cmp30HxAllInOne
 
         public static string BuildDisplayConfirmation()
         {
+            return BuildDisplayConfirmation(false);
+        }
+
+        public static string BuildDisplayConfirmation(bool usbMode)
+        {
             return "显示输出解锁前 — 接口清洁警告\n\n" +
                    DisplayCleaningWarning + "\n\n" +
-                   "显示输出解锁会在下次启动时生效。安装完成后请先完全关机、拔掉电源，清洁并检查接口，确认无异物后再开机。\n\n" +
+                   (usbMode
+                       ? "显示输出解锁会在从本 U 盘启动时生效。制作完成后请先完全关机、拔掉电源，清洁并检查显示器与 30HX 显卡的 DP/DVI 接口及线缆两端，确认无导电异物后再开机并从 U 盘启动。\n\n"
+                       : "显示输出解锁会在下次启动时生效。安装完成后请先完全关机、拔掉电源，清洁并检查接口，确认无异物后再开机。\n\n") +
+                   (usbMode
+                       ? "注意：纯 U 盘模式不会写入 Windows 的显示 VBIOS/profile，因此进入 Windows 后 30HX 显示输出不会生效；需要显示输出请使用“安装到本机系统”。\n\n"
+                       : "") +
                    "是否已阅读并继续？";
         }
     }

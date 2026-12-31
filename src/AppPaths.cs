@@ -5,7 +5,7 @@ namespace Cmp30HxAllInOne
 {
     internal static class AppPaths
     {
-        public const string AppVersion = "1.4.1";
+        public const string AppVersion = "1.5.0";
 
         public static readonly string CommonData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         public static readonly string InstallDir = Path.Combine(CommonData, "CMP30HX-Unlocker");
@@ -87,6 +87,12 @@ namespace Cmp30HxAllInOne
             "RmDispInitLatencyDispclkOptimization", "RMI2cValidatedPortMask",
             "RMI2cRevalidateDdcPortWAR"
         };
+
+        // The USB image must not use the same display-EFI path as the internal
+        // ESP: the legacy loader pins \EFI\30HX\BOOTX64.EFI from chain-target.txt
+        // and tries it on every volume first, so an inserted USB would otherwise
+        // hijack the internal boot chain. Keep a USB-only display path instead.
+        public const string UsbDisplayEfiPath = "\\EFI\\CMP30HX-USB\\BOOTX64.EFI";
 
         public static string EspFile(string espRoot, string relative)
         {

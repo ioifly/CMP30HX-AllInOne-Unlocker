@@ -1,14 +1,16 @@
 # CMP 30HX 全功能一键解锁 (CMP 30HX All-in-One Unlocker)
 
-面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署；v1.2.0 起可在 GUI 中制作 U 盘启动/救援盘；v1.3.0 起可检测 40HX/P104 解锁软件残留并清除/还原冲突，卸载会清除本项目的全部文件和系统改动；v1.4.0 起 24 SM、视频编解码和显示输出也改为可独立取消；v1.4.1 起在开核和显示输出解锁前加入核心屏蔽检测与硬件安全警告。
+面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署；v1.2.0 起可在 GUI 中制作 U 盘启动/救援盘；v1.3.0 起可检测 40HX/P104 解锁软件残留并清除/还原冲突，卸载会清除本项目的全部文件和系统改动；v1.4.0 起 24 SM、视频编解码和显示输出也改为可独立取消；v1.4.1 起在开核和显示输出解锁前加入核心屏蔽检测与硬件安全警告；v1.5.0 起“部署方式”可选 **U 盘启动**，一键只写 U 盘、不改本机系统。
 
-v1.2.0 的 **U 盘启动/救援盘** 会把当前解锁 EFI 链、按当前 VBIOS 重建的显示解锁 EFI，以及由 Windows `bcdboot /s` 生成的 Windows Boot Manager/BCD 写入 U 盘。制作过程不新增或删除固件启动项，也不改写内部 ESP 的启动链。
+v1.5.0 的 **U 盘启动模式** 把一键部署的目标分为“本机系统”与“U 盘启动”：选择 U 盘启动后，主按钮变为“一键写入 U 盘启动”，只格式化并写入所选 U 盘。构建过程不写内部 ESP、GPU 注册表 profile/vbios、计划任务、固件启动项、BootOrder/BootNext 或本机安装目录，日志只写入 U 盘 `Tools\usb-build.log`。U 盘显示 EFI 使用独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI`，与内部的 `\EFI\30HX\BOOTX64.EFI` 分离，避免 U 盘插入时被旧 EFI 的跨卷 chain-target 匹配劫持。实测纯 U 盘启动进入 Windows 后可保持 **24 SM 与 8 GiB ReBAR**；**显示输出与 Gen3 依赖 Windows 系统 profile，纯 U 盘模式下不生效**，需要这两项时请使用“安装到本机系统”。
 
 v1.3.0 的 **冲突检测** 会扫描 UEFI 启动项、ESP 文件、计划任务、服务、启动注册表值、ProgramData、程序目录和运行中的进程，检测 40HX（cmpunlocker Windows 工具）和 P104 系列（P104Unlock、P104Gen2x4、P2UNLOCK 等）解锁软件残留；清除前自动备份，可还原上次清理。**卸载 / 清理** 会删除安装目录、全部任务、所有 CMP30HX 固件启动项、ESP 项目文件、显示/RM 注册表 profile、旧版显示安装器目录、日志和备份，并自删除安装目录。
 
 v1.4.0 的 **功能开关** 让 24 SM（TPC 动态）、NVDEC/NVENC 和 DP/DVI 显示输出可以像 Gen3/ReBAR 一样分别取消。三个位写入 `\EFI\30HX\FEATURES.CFG`，同时与旧 EFI 的 TPC/media marker 同步；显示输出关闭时显示 EFI 跳过显示阶段，安装器不写入 VBIOS 覆盖和显示专用 RM 配置，但保留 CPU-RM/GSP-off 与 Gen3 设置。关闭显示输出后 30HX 不点亮显示器，必须使用核显或第二显卡。
 
 v1.4.1 的 **解锁前安全保护** 在启用开核时先检测当前可用 SM 数和最近 EFI 日志中的 TPC 屏蔽记录，再弹出开核显卡损毁风险确认；启用显示输出时，必须在写入部署或制作 U 盘前确认已关机清洁显示器和 30HX 的 DP/DVI 接口及线缆，排除会导致短路的灰尘、金属碎屑、弯针等导电异物。两处确认的默认按钮都是“否”，检测结果和用户确认会写入日志。
+
+v1.5.0 也修复了卸载时固件启动项清理不彻底的问题：除了删除 UEFI `BootXXXX` 和 `BootOrder` 引用，还会调用 `bcdedit` 删除 BCD 中的固件应用条目，避免重启后固件重新生成 `CMP30HX Unlock`。
 
 **v1.1.0 起不再检查、也不使用固定的 VBIOS 版本/覆盖文件**：安装时通过 `NvAPI_GPU_GetVbiosImage` 从当前显卡提取正在运行的 VBIOS 镜像，用该镜像重建显示 VBIOS 覆盖，并从同一镜像提取 FWSEC 写入显示 EFI。原厂运行镜像链可能比完整 Option ROM 少末尾 0xFF 填充（本机实测 326,656 B）；v1.1.1 会自动补齐到 327,168 B。整个过程不刷写 SPI/VBIOS、不写 OTP。
 
@@ -17,17 +19,30 @@ v1.4.1 的 **解锁前安全保护** 在启用开核时先检测当前可用 SM 
 
 > 社区实验项目，与 NVIDIA、ASUS、TechPowerUp 无关联。解锁方式是不刷写 SPI/VBIOS、不写 OTP 的易失式 fuse-shadow 解锁，但仍有硬件/驱动/保修及使用条款风险，请阅读文末免责声明。
 
-![界面预览（v1.4.1 全开状态；重启后显示 24 SM、ReBAR 8 GiB、PCIe Gen3 x16 和双屏 4K160）](docs/images/screenshot.png)
+![界面预览（v1.5.0：部署方式选择“U 盘启动”，本机未安装系统解锁；只写 U 盘，拔盘正常启动即默认）](docs/images/screenshot.png)
 
-![三个功能可独立取消的勾选示例（上方运行状态仍为当前已部署的全开状态，勾选变化在重新部署后生效）](docs/images/options.png)
+![本机已安装系统解锁时选择 U 盘启动模式的红色警告（v1.5.0：U 盘模式不会移除现有系统部署）](docs/images/usb-installed-warning.png)
+
+![制作 U 盘启动盘的确认对话框（v1.5.0；只写 U 盘，不写内部 ESP/注册表/任务/固件启动项）](docs/images/usb-dialog.png)
+
+![三个功能可独立取消的勾选示例（v1.5.0 界面；上方运行状态仍为当前已部署的全开状态，勾选变化在重新部署后生效）](docs/images/options.png)
 
 ![40HX / P104 解锁软件冲突检测（本机实际扫描结果：仅发现 P104Unlock 的 PSeriesUnlockNative 状态备份）](docs/images/conflict.png)
 
 ## 当前版本
 
-- 版本：**v1.4.1**
+- 版本：**v1.5.0**
 - 单文件：`CMP30HX-Unlocker-AllInOne.exe`
 - 图形界面：中文 WinForms（Windows 自带 .NET Framework 4.x / PowerShell）
+- v1.5.0 变更：
+  - 主界面新增“部署方式”：**安装到本机系统** / **U 盘启动（只写 U 盘，不改本机系统）**；主按钮随模式显示“一键解锁并安装 / 重新部署 / 修复”或“一键写入 U 盘启动”；
+  - U 盘构建完全只读本机：不写内部 ESP、GPU 注册表 profile/vbios、计划任务、固件启动项、BootOrder/BootNext 或 `C:\ProgramData\CMP30HX-Unlocker`；构建日志写入 U 盘 `Tools\usb-build.log`；
+  - U 盘显示 EFI 改为独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI`，`chain-target.txt` 同步指向该路径；U 盘不再包含内部的 `\EFI\30HX\BOOTX64.EFI`，修复 U 盘插入时劫持内部启动链的问题；
+  - 卸载流程新增 `bcdedit` 固件条目清理，删除被固件在重启后恢复的 `CMP30HX` BCD 固件应用项；
+  - 新增命令行 `--usb-build-silent <盘符> [gen3=1,rebar=1,sm=1,media=1,display=1]`（仅可移动 U 盘、无交互确认，安全提示写入 U 盘日志）；
+  - 实机验证：纯 U 盘启动进入 Windows 后 **24 SM 与 8 GiB ReBAR** 保持，显示输出 `Disabled/No`、Gen3 不生效（需要系统 profile）；本机不存在系统部署时，拔掉 U 盘（或正常不选 U 盘启动）恢复原厂 **22 SM / 64 MiB ReBAR** 默认；
+  - 本机已安装系统解锁时选择 U 盘模式会显示红色警告：U 盘模式不会移除现有系统部署，拔掉 U 盘后仍按原系统安装生效；要恢复默认需先“卸载 / 清理”并重启；
+  - 最终本机恢复并验证 v1.5.0 全开系统部署（U 盘插入时内部链仍使用内部 ESP，未被 U 盘劫持）；本版未改动内嵌 EFI/固件资产。
 - v1.4.1 变更：
   - 新增**开核前核心屏蔽检测**：通过系统自带 CUDA 驱动接口只读查询当前可用 SM 数，并读取最近显示 EFI 日志中的 `sms=`/`tpc=`、`loader.log` 中的 `TPC-UNLOCK` 屏蔽掩码；安装日志会记录检测结果；
   - 启用 24 SM 开核时弹出**显卡损毁风险警告**（供电/散热/电流应力、稳定性、花屏、驱动异常与保修风险），确认框默认按钮为“否”；
@@ -67,7 +82,7 @@ v1.4.1 的 **解锁前安全保护** 在启用开核时先检测当前可用 SM 
   - 不再要求用户提供 VBIOS 文件（但驱动必须提供 `NvAPI_GPU_GetVbiosImage`）；
   - 仍不检查驱动版本。
 - v1.0.1 变更：解除驱动版本限制。
-- 已在本机完成 v1.0.0/v1.0.1 引导链的实际重启验证；v1.1.1 在本机真实原厂 VBIOS 路径上完成自检、安装，并于 2026-12-30 23:19 重启后验证显示/Gen3/BAR1；v1.2.0 的 U 盘启动链在临时 VHD 上验证了格式化、`bcdboot` 与文件/BCD 完整性，尚未进行实体 U 盘启动测试；v1.3.0 在 2026-12-31 完成冲突检测/清理/还原的合成回归测试，以及两次完整卸载→重装回归。v1.4.0 在 2026-12-31 完成关闭 24 SM/视频、关闭显示和最终全开状态的实机重启验证；随后安装副本更新为最终 v1.4.0 UI 构建（相对最终引导验证仅界面提示文字变化），最终 EFI/配置保持全开。v1.4.1 在 2026-12-31 于本机完成真实开核状态下的检测、警告框/主界面截图、六种检测结论文案分支测试，以及安装后冷启动复核（24 SM、BAR1 8 GiB、Gen3 x16、双屏 4K160）。
+- 已在本机完成 v1.0.0/v1.0.1 引导链的实际重启验证；v1.1.1 在本机真实原厂 VBIOS 路径上完成自检、安装，并于 2026-12-30 23:19 重启后验证显示/Gen3/BAR1；v1.2.0 的 U 盘启动链在临时 VHD 上验证了格式化、`bcdboot` 与文件/BCD 完整性；v1.3.0 在 2026-12-31 完成冲突检测/清理/还原的合成回归测试，以及两次完整卸载→重装回归。v1.4.0 在 2026-12-31 完成关闭 24 SM/视频、关闭显示和最终全开状态的实机重启验证；随后安装副本更新为最终 v1.4.0 UI 构建（相对最终引导验证仅界面提示文字变化），最终 EFI/配置保持全开。v1.4.1 在 2026-12-31 于本机完成真实开核状态下的检测、警告框/主界面截图、六种检测结论文案分支测试，以及安装后冷启动复核（24 SM、BAR1 8 GiB、Gen3 x16、双屏 4K160）。v1.5.0 在 2026-12-31 使用实体 16 GB U 盘完成纯 U 盘启动、系统零改动、普通重启恢复原厂默认、独占显示路径与内部链并存的实机验证，并恢复本机 v1.5.0 全开系统部署。
 
 ## 功能
 
@@ -75,10 +90,10 @@ v1.4.1 的 **解锁前安全保护** 在启用开核时先检测当前可用 SM 
 |---|---|---|
 | PCIe Gen3 x16 | 开（可取消） | 旧版解锁 EFI + Windows 启动任务 `CMP30HX-Gen3Speed` |
 | 8 GiB ReBAR | 开（可取消） | 旧版解锁 EFI 放置 8 GiB BAR1 |
-| 24 SM 开核（TPC 动态） | 可取消（默认开） | 旧 EFI 的 TPC marker + 显示 EFI fuse 阶段；显示 EFI 读取 `\EFI\30HX\FEATURES.CFG` 的 `TPC` 开关。关闭后恢复原厂 SM 数（本机 22 SM）；v1.4.1 起启用前会检测当前 SM 数/EFI 屏蔽掩码并弹出显卡损毁风险确认 |
+| 24 SM 开核（TPC 动态） | 可取消（默认开） | 旧 EFI 的 TPC marker + 显示 EFI fuse 阶段；显示 EFI 读取 `\EFI\30HX\FEATURES.CFG` 的 `TPC` 开关。关闭后恢复原厂 SM 数（本机 22 SM）；v1.4.1 起启用前会检测当前 SM 数/EFI 屏蔽掩码并弹出显卡损毁风险确认；纯 U 盘启动实测 24 SM 可在 Windows 内保持 |
 | NVDEC / NVENC | 可取消（默认开） | 旧 EFI 的 media marker + 显示 EFI 视频 fuse 阶段；显示 EFI 读取 `MEDIA` 开关。关闭后 NVDEC/NVENC fuse 保持原厂屏蔽值 |
-| DP / DVI 显示输出 | 可取消（默认开） | 显示 EFI 显示阶段 + 运行时 VBIOS 覆盖 + 显示专用 RM profile；关闭后跳过显示阶段、移除显示 VBIOS/专用 profile，但保留 CPU-RM/GSP-off 与 Gen3 设置；需核显或第二显卡；v1.4.1 起启用前必须确认已关机清洁接口、无异物短路风险 |
-| U 盘启动/救援盘 | 可选（GUI 按钮） | 格式化可移动 U 盘为 FAT32，按主界面当前勾选写入解锁链、显示 EFI、功能开关和 Windows Boot Manager 副本；不新增固件启动项 |
+| DP / DVI 显示输出 | 可取消（默认开） | 显示 EFI 显示阶段 + 运行时 VBIOS 覆盖 + 显示专用 RM profile；关闭后跳过显示阶段、移除显示 VBIOS/专用 profile，但保留 CPU-RM/GSP-off 与 Gen3 设置；需核显或第二显卡；v1.4.1 起启用前必须确认已关机清洁接口、无异物短路风险；纯 U 盘模式不安装 Windows 显示 profile，进入 Windows 后不生效 |
+| U 盘启动模式（含原 U 盘救援盘） | 可将主部署方式切换为“U 盘启动”（也可点击“U 盘救援”） | 一键只写可移动 U 盘（FAT32）：解锁 EFI 链、独占路径的显示 EFI、功能开关、Windows Boot Manager/BCD 和工具副本；不写内部 ESP、GPU 注册表 profile/vbios、计划任务、固件启动项或本机安装目录；纯 U 盘启动 Windows 内 24 SM/8 GiB ReBAR 可保持，显示/Gen3 需系统 profile |
 | 40HX / P104 解锁软件冲突检测 | 可选（GUI 按钮） | 检测并分组显示 UEFI 启动项、ESP 文件、计划任务、服务、启动注册表值、ProgramData、程序目录和进程；报告与本项目的冲突等级 |
 | 冲突清除 / 还原 | 可选（GUI 按钮） | 整组件备份后清除；可还原上次清理。备份位于安装目录 `conflict-backup\`，卸载时一并删除 |
 | 完整卸载 / 清理 | 可选（GUI 按钮） | 删除本项目全部文件与系统改动（包括旧版显示安装器目录），退出后自删除安装目录 |
@@ -87,15 +102,15 @@ v1.4.1 的 **解锁前安全保护** 在启用开核时先检测当前可用 SM 
 
 ## 解锁前安全检测与警告（v1.4.1）
 
-打开 24 SM 或 DP/DVI 显示输出时，v1.4.1 会在真正写入系统之前增加两道保护。两者都是**咨询性安全提示**，不能替代硬件检查，也不代表检测到了实际故障。
+打开 24 SM 或 DP/DVI 显示输出时，从 v1.4.1 起会在真正写入系统或 U 盘之前增加两道保护。两者都是**咨询性安全提示**，不能替代硬件检查，也不代表检测到了实际故障。
 
 ### 开核前核心屏蔽检测
 
-点击“一键解锁并安装”或制作 U 盘时，如果勾选了 24 SM，程序会先做一次只读检测：
+点击一键部署（系统或 U 盘模式）或“U 盘救援”时，如果勾选了 24 SM，程序会先做一次只读检测：
 
 1. 通过 Windows 系统目录自带的 NVIDIA CUDA 驱动接口（`System32\nvcuda.dll`，不需要安装 CUDA Toolkit）查询当前可用 SM 数；本机目标为 24 SM，若只读到 22 SM 说明至少有 2 个 SM 处于屏蔽/不可用状态。
 2. 读取 ESP 上最近的显示 EFI 日志（`\EFI\40HX\LOGS\L*.LOG`）中的 `sms=` 和 `FUSE_FEATURES ... tpc=` 记录，以及 `\loader.log` 中的 `TPC-UNLOCK` 屏蔽掩码（例如本机为 `GPC0 detected disabled TPC mask=0x1`，即 1 个 TPC、2 个 SM）。
-3. 汇总为对话框中的“当前可用 SM 数 / 检测结论 / 最近 EFI 屏蔽记录”，并写入 `install.log`。
+3. 汇总为对话框中的“当前可用 SM 数 / 检测结论 / 最近 EFI 屏蔽记录”，并写入日志（系统部署写 `install.log`，U 盘模式写 U 盘 `Tools\usb-build.log`）。
 
 检测的几种结论：
 
@@ -118,13 +133,26 @@ v1.4.1 的 **解锁前安全保护** 在启用开核时先检测当前可用 SM 
 
 ![显示输出解锁前接口清洁警告（默认按钮“否”）](docs/images/display-warning.png)
 
-显示输出解锁在下次启动时生效；安装完成提示会提醒用户先完全关机、拔掉电源并清洁检查接口后再开机。制作 U 盘救援盘时同样会弹出这两个确认（若勾选了对应功能），完成提示也会提醒在从该盘启动前关机清洁。主界面功能选项旁常驻红色安全警告：
+显示输出解锁在下次启动时生效；安装完成提示会提醒用户先完全关机、拔掉电源并清洁检查接口后再开机。制作 U 盘时同样会弹出这两个确认（若勾选了对应功能），完成提示也会提醒在从该盘启动前关机清洁；U 盘模式的显示确认还会明确提示：纯 U 盘模式不安装 Windows 显示 profile，进入 Windows 后 30HX 显示输出不会生效。主界面功能选项旁常驻红色安全警告：
 
 > 警告：开核可能损毁显卡；显示解锁前必须断电清洁接口，异物短路可能烧毁显卡。
 
-两个确认框都使用“是/否”，**默认焦点在“否(N)”**；选择“否”或关闭对话框会停止本次安装/U 盘制作，不写入任何文件。确认或取消都会在界面日志中记录。命令行 `--install-silent` 没有交互界面：它仍会执行检测并把检测结果、损害警告和清洁警告写入 `install.log`，但**不会等待人工确认**，使用者需自行确保已阅读并接受风险。
+两个确认框都使用“是/否”，**默认焦点在“否(N)”**；选择“否”或关闭对话框会停止本次安装/U 盘制作，不写入任何文件。确认或取消都会在界面日志中记录。命令行 `--install-silent` 没有交互界面：它仍会执行检测并把检测结果、损害警告和清洁警告写入 `install.log`，但**不会等待人工确认**，使用者需自行确保已阅读并接受风险。`--usb-build-silent` 同样不弹出确认框，检测结果和警告写入 U 盘 `Tools\usb-build.log`。
 
 ## 本机验证摘要
+
+**2026-12-31 v1.5.0 U 盘启动模式与零系统改动验证（实体 16 GB U 盘）**：
+
+- **最终构建与安装副本**：29,264,384 B，`FileVersion 1.5.0.0`，SHA-256 `5B7FF5AD2B786021A24DE60100A23BC41D40196563EACB44E009E194551AB30F`；`config.ini` 为 `version=1.5.0` 且五项全开；内嵌 EFI/固件资产与 v1.4.1 相同（显示 EFI 549,376 B，SHA-256 `9C40756DC0F438AD2BD52553C3A5A80C0B272546D48C758BFC63EDACC20923E3`）。
+- **实体 U 盘**：`Generic STORAGE DEVICE` 16 GB，FAT32，卷标 `CMP30HX`；使用 `--usb-build-silent E` 和最终安装器均成功制作/重建。
+- **U 盘构建零系统改动**：在已恢复原厂默认的系统上制作 U 盘前后，快照对比无任何差异——无 `C:\ProgramData\CMP30HX-Unlocker`、无 ESP 项目文件、无 GPU `vbios`/显示/RM profile、无 `CMP30HX-*`/`TEMP-*` 任务、无 CMP30HX 固件启动项、BootOrder/BootNext 不变；构建日志只写入 `E:\Tools\usb-build.log`。`bcdboot /s` 只写 U 盘。
+- **纯 U 盘启动**（无系统部署的原厂状态，固件启动 U 盘项）：U 盘 `loader.log`（11:31:44）和 `L0000001.LOG`（11:31:46）由本次启动生成；显示日志为 `tpc=true media=true display=true`、`sms=24`、`FUSE_DISPLAY_V2 READY`、`HANDOFF_READY Full`。进入 Windows 后 CUDA **24 SM**、BAR1 **8192 MiB**；显示状态为 **Disabled/No**；Gen3 测试中 `Gen3Set --status` 为 `cur=Gen1 x16 max=Gen2 x16 cap=Gen2`，请求 Gen3 返回 `0x56` 并失败（纯 U 盘模式不写 `RMPcieLinkSpeed`/显示 profile，属预期限制）。
+- **普通重启恢复原厂默认**：不选择 U 盘直接重启后 CUDA **22 SM**、BAR1 **64 MiB**、显示 **Disabled/No**；U 盘日志时间不变（11:31），安装目录/ESP 项目文件均不存在；活动 BCD 回到内部 `Q:`。
+- **独占显示 EFI 路径**：最终 U 盘 `chain-target.txt` 内容为 `\EFI\CMP30HX-USB\BOOTX64.EFI`，该显示 EFI 存在（549,376 B，SHA-256 `9C40756D…`），而旧的共享路径 `\EFI\30HX\BOOTX64.EFI` 不存在。失败复现表明旧共享路径会被内部旧 EFI 的跨卷 chain-target 匹配到，导致活动 BCD 变成 U 盘并改写固件条目；独占路径消除了该冲突。
+- **U 盘插入 + 系统部署共存**：最终 v1.5.0 全开安装（Boot0000 项目项 + Boot0002 内部 Windows Boot Manager）在 U 盘保持插入时重启；U 盘日志保持 11:31 未更新，内部 `Q:\loader.log` 于 11:36:06 更新、`Q:\EFI\40HX\LOGS\L0000001.LOG` 于 11:36:08 更新，活动 BCD 为内部 `Q:`，BootTask 日志 `ARM old Boot0000 (guard=true)`；CUDA **24 SM**、显示 **Enabled/Yes**、BAR1 **8192 MiB**、Gen3 **x16**。
+- **卸载固件条目清理**：发现仅删除 `BootXXXX` 后固件会在重启后恢复 `CMP30HX Unlock`；`bcdedit /delete {GUID}` 可持久移除（重启复核）。新版卸载加入 `bcdedit` 清理，最终卸载检查固件 BCD 中 `CMP30HX` 条目数为 0。
+- **界面**：最终源码重新编译的主窗口/对话框验证：选择 U 盘启动时主按钮显示“一键写入 U 盘启动”；未安装系统时提示“只写 U 盘，拔盘正常启动即默认；Windows 内显示输出与 Gen3 不生效”；已安装系统时显示红色警告“U 盘模式不会移除它”。U 盘确认对话框明确列出不写内部 ESP/GPU 注册表/计划任务/固件启动项，并提示显示/Gen3 限制；日志只有内存/界面和 U 盘日志。
+- 最终本机状态：v1.5.0 全开系统部署（24 SM、显示 Enabled、BAR1 8 GiB、Gen3 x16），`CMP30HX-ChainBootNext`/`CMP30HX-Gen3Speed` 两个任务 Ready，无 `TEMP-*` 任务；U 盘保留最终镜像。未测试 BitLocker 恢复、其他品牌/容量 U 盘、其他主板固件、实际 NVDEC/NVENC 解码负载、DVI 和双 30HX。要让当前机器仅靠 U 盘解锁并拔盘恢复默认，请先执行“卸载 / 清理”并重启；本机已有的系统部署不会被 U 盘模式自动删除。
 
 **2026-12-31 v1.4.1 安全检测与警告验证（最终安装并冷启动复核）**：
 
@@ -204,6 +232,7 @@ v1.4.1 的 **解锁前安全保护** 在启用开核时先检测当前可用 SM 
 4. **不要求固定的 VBIOS 版本**。安装器会读取当前运行中的 VBIOS 镜像；该镜像需符合本补丁的 30HX TU116 布局（0x4E000–0x4FE00 B 的运行镜像链，缺失的末尾 0xFF 填充会自动补齐为 327,168 B；也支持 1,047,040 B 完整 dump），FWSEC 需为 40,432 B 且元数据与显示 EFI 兼容。当前仅 ASUS CMP 30HX `90.16.58.00.21` 经过实机验证；其他 30HX VBIOS 版本属于实验性支持，布局/FWSEC 不匹配时会在写入系统前中止。
 5. **建议先接 Intel 核显/第二显示输出**作为救援显示。
 6. 当前仅验证了单张 ASUS CMP 30HX + 单 DP 输出 + Intel 副屏；DVI 输出和双 30HX 未在本项目完整验证。
+7. U 盘启动模式额外要求一个可被 Windows 识别为 `Removable` 的 U 盘（会被格式化为 FAT32），并关闭 Secure Boot；纯 U 盘模式只写 U 盘，不需要也不应依赖本机系统部署。若本机已安装系统部署，需先“卸载 / 清理”并重启才能真正做到拔盘恢复默认。
 
 > 如果想在 30HX 上使用官方驱动安装，可参考 [dartraiden/NVIDIA-patcher](https://github.com/dartraiden/NVIDIA-patcher)。本项目不包含驱动安装包。
 
@@ -224,63 +253,95 @@ v1.4.1 的 **解锁前安全保护** 在启用开核时先检测当前可用 SM 
 
 1. 从 [GitHub Releases](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/releases) 下载 `CMP30HX-Unlocker-AllInOne.exe`。
 2. 右键 → 以管理员身份运行。
-3. 按需保留/取消勾选 PCIe Gen3、8 GiB ReBAR、24 SM、视频编解码和显示输出（五项默认全开）。关闭显示输出将无法在 30HX 上显示画面，需使用核显或第二显卡。
-4. 点击“一键解锁并安装”。勾选了开核或显示输出时会先弹出对应的检测/安全警告确认框（默认“否”）；确认后安装器首先提取/重建 VBIOS 相关文件，再写入系统；完成后重启。
-5. 重启后可再次打开软件核对状态，或点击“打开 GPU-Z”人工检查 24 SM / 视频功能。
+3. 在“部署方式”选择“安装到本机系统”或“U 盘启动（只写 U 盘，不改本机系统）”；按需保留/取消勾选 PCIe Gen3、8 GiB ReBAR、24 SM、视频编解码和显示输出（五项默认全开）。关闭显示输出将无法在 30HX 上显示画面，需使用核显或第二显卡；纯 U 盘模式不会在 Windows 内启用显示/Gen3。
+4. 系统模式点击“一键解锁并安装 / 重新部署”，U 盘模式点击“一键写入 U 盘启动”。勾选了开核或显示输出时会先弹出对应的检测/安全警告确认框（默认“否”）；确认后系统模式写入 ESP/注册表/任务，U 盘模式只格式化并写入 U 盘；完成后系统模式重启生效。
+5. 系统模式重启后可再次打开软件核对状态，或点击“打开 GPU-Z”人工检查 24 SM / 视频功能；U 盘模式在主板启动菜单选择该 U 盘启动，纯 U 盘启动的 Windows 内显示/Gen3 预期不生效，22/24 SM 和 BAR1 可用 CUDA/`nvidia-smi` 核对。
 
-## U 盘启动/救援盘（v1.2.0；v1.4.0 起功能可选）
+## U 盘启动模式（v1.5.0；原 U 盘救援盘）
 
-GUI 中的“U盘救援”按钮用于制作**本机专用**的 UEFI 启动/救援盘。插入可移动 U 盘后点击该按钮，确认格式化即可。
+主界面“部署方式”选择 **U 盘启动（只写 U 盘，不改本机系统）** 后，主按钮变为“一键写入 U 盘启动”。插入可移动 U 盘并点击主按钮（或点击“U 盘救援”快捷按钮），选择 U 盘、确认格式化，然后通过开核/显示接口安全确认即可制作。制作会**只写入 U 盘**：
+
+- 不写内部 ESP，不修改 GPU 注册表 profile/`vbios`，不注册计划任务，不新增/删除固件启动项，不修改 BootOrder/BootNext；
+- 不创建 `C:\ProgramData\CMP30HX-Unlocker`，也不写本机 `install.log`；构建日志和安全提示只写入 U 盘 `Tools\usb-build.log`；
+- 制作前会先在系统临时目录完成 VBIOS/FWSEC 读取、显示 EFI 重建和暂存链校验，临时目录随后删除；如果失败发生在格式化前，不会触碰 U 盘。
 
 启动链：
 
 ```text
-主板 UEFI 启动菜单选择 U 盘
-  └─ \EFI\Boot\BOOTX64.EFI                 旧版解锁 EFI（Gen3 / ReBAR / 可选 24SM / 可选 NVDEC/NVENC）
-        └─ chain-target.txt → \EFI\30HX\BOOTX64.EFI   显示 EFI（可选显示/24SM/视频阶段）
+主板 UEFI 启动菜单选择 U 盘（或由固件枚举 U 盘启动项）
+  └─ \EFI\Boot\BOOTX64.EFI                        旧版解锁 EFI（Gen3 / ReBAR / 可选 24SM / 可选 NVDEC/NVENC）
+        └─ chain-target.txt → \EFI\CMP30HX-USB\BOOTX64.EFI   按当前 VBIOS 重建的显示 EFI（独占路径）
               └─ \EFI\Microsoft\Boot\bootmgfw.efi     U 盘上的 Windows Boot Manager
                     └─ 本机 C:\Windows                 BCD 指向的系统分区
 ```
 
-用途：当内部 ESP 上的启动链或 Windows Boot Manager 损坏时，仍可通过 U 盘先运行解锁 EFI，再进入本机 Windows；进入 Windows 后可在工具中点击“重新部署 / 修复”恢复内部 ESP 启动链。
+> **为什么显示 EFI 用独占路径？** 旧版解锁 EFI 的 `chain-target.txt` 会在启动时对**所有卷**尝试目标路径。若 U 盘也使用内部的 `\EFI\30HX\BOOTX64.EFI`，插入的 U 盘会被内部旧 EFI 误选中，导致启动链改用 U 盘的显示 EFI/Windows Boot Manager，并进一步改写固件启动项。v1.5.0 让 U 盘只写 `\EFI\CMP30HX-USB\BOOTX64.EFI`，内部链只认 `\EFI\30HX\BOOTX64.EFI`，两者互不干扰；已实测 U 盘插入时内部部署仍从内部 ESP 启动。
 
-制作步骤：
+### 纯 U 盘启动后实际能解锁什么
+
+在**本机没有安装系统部署**的原厂状态（Secure Boot 关闭）下，实测从 U 盘启动：
+
+- **24 SM 开核**：Windows 内 CUDA 报告 **24 SM**（原厂 22 SM）；
+- **8 GiB ReBAR**：BAR1 **8192 MiB**；
+- **显示输出**：`Display Active/Attached = Disabled/No`，Windows 内 30HX 不点亮显示器；
+- **PCIe Gen3**：`Gen3Set --status` 为 `cur=Gen1 x16 max=Gen2 x16 cap=Gen2`，请求 Gen3 返回 `0x56`，Windows 内不生效；
+- 旧 EFI/显示 EFI 日志仍会记录已执行 Gen3/24SM/NVDEC/NVENC/显示阶段，但 Windows 驱动需要的显示 VBIOS 覆盖、显示/RM profile 和 Gen3 启动任务没有写入系统，因此不会在 Windows 内保持。
+
+如果你需要 **Windows 内的显示输出或 Gen3**，请使用“安装到本机系统”部署；纯 U 盘模式定位为“只改启动阶段、拔盘恢复默认”。NVDEC/NVENC 仅验证了启动阶段 fuse 日志，未做实际播放器编码/解码负载测试。
+
+### 拔掉 U 盘恢复默认的条件
+
+- **本机未安装系统部署**：U 盘只提供启动时解锁，不写系统；不选择 U 盘启动（或拔掉 U 盘）时，正常启动就是原厂默认。实测普通重启后恢复 **22 SM / 64 MiB ReBAR / 显示关闭**，U 盘日志不再更新。
+- **本机已安装系统部署**：U 盘模式不会移除它；拔掉 U 盘后仍会按现有系统部署生效。主界面会显示红色警告；要真正恢复默认，请先点击“卸载 / 清理”并重启，再使用 U 盘模式。
+- 卸载/清理会删除任务、ESP 项目文件、GPU 注册表 profile/`vbios` 和 BCD 固件条目（包括用 `bcdedit` 清理被固件在重启后恢复的条目）。
+
+### 制作步骤
 
 1. 关闭 Secure Boot，保持当前 CMP 30HX 驱动可用。
-2. 插入可移动 U 盘，点击“U盘救援”，选择 U 盘。
-3. 确认“格式化并制作”。程序会先读取当前显卡 VBIOS、构建显示 EFI 和暂存链，再格式化 U 盘；随后调用 Windows `bcdboot /s` 写入 Windows Boot Manager/BCD，最后复制启动链。
-4. 完成后，重启并在主板启动菜单选择 `UEFI: <U 盘>`。
-5. 如内部 ESP 启动链仍需修复，进入 Windows 后运行 `Tools\CMP30HX-Unlocker-AllInOne.exe` 或已安装的工具重新部署。
-
-救援盘中的 Gen3/ReBAR/24SM/NVDEC/NVENC/显示输出全部使用点击“U盘救援”时主界面的勾选状态；同时写入 `\EFI\30HX\FEATURES.CFG` 和同步的旧 EFI marker。显示输出关闭时 U 盘启动链同样跳过显示阶段，30HX 不会点亮显示器，请使用核显/第二显卡。制作前会先在临时目录完成 VBIOS/FWSEC 读取、显示 EFI 重建和链文件校验，然后才格式化 U 盘。
+2. 插入可移动 U 盘，在“部署方式”选择“U 盘启动”，点击“一键写入 U 盘启动”（或点击“U 盘救援”按钮，它会自动切换到 U 盘模式）。
+3. 选择 U 盘并确认格式化；如勾选了 24 SM/显示输出，先完成开核/接口清洁安全确认（默认“否”）。
+4. 确认“格式化并制作”。程序按要求写入解锁 EFI、独占路径显示 EFI、功能开关、Windows Boot Manager/BCD 和工具副本，最后校验关键文件。
+5. 需要解锁时重启，在主板启动菜单选择 `UEFI: <U 盘>`；不需要时正常启动即可。
+6. 如内部 ESP 启动链损坏，可在进入 Windows 后运行 U 盘 `Tools\CMP30HX-Unlocker-AllInOne.exe` 或已安装工具，使用“安装到本机系统”重新部署修复。
 
 U 盘根目录大致内容：
 
 ```text
 \EFI\Boot\BOOTX64.EFI                 旧版解锁 EFI（默认 UEFI 回退路径）
 \EFI\CMP30HX\CMP30HX.EFI              旧版解锁 EFI（规范路径）
-\EFI\30HX\BOOTX64.EFI                 按当前 VBIOS 重建的显示 EFI
+\EFI\CMP30HX-USB\BOOTX64.EFI          按当前 VBIOS 重建的显示 EFI（U 盘独占路径）
 \EFI\30HX\FEATURES.CFG                本盘的功能开关（24SM/视频/显示）
 \EFI\Microsoft\Boot\...               bcdboot 生成的 Windows Boot Manager / BCD / 字体与语言文件
 \booter_load_tu11x.bin ...            旧版 EFI 载荷
 \tx.ini, \chain-target.txt, \tu116-*.txt
 \USB_RESCUE_README.txt                操作说明
-\Tools\CMP30HX-Unlocker-AllInOne.exe  工具副本（修复内部安装用）
+\Tools\CMP30HX-Unlocker-AllInOne.exe  工具副本（系统部署/修复用）
+\Tools\usb-build.log                  本次构建日志与安全提示
 \Tools\licenses\...                   第三方许可证/声明
 ```
 
-需要注意：
+需要特别注意：
 
 - 制作会**快速格式化**所选 U 盘为 FAT32，清空其中全部数据；操作不可撤销。
 - 仅列出 `DriveType.Removable` 且已分配盘符的可移动磁盘；某些 USB SSD/移动硬盘或多分区盘不会出现在列表中。
-- FAT32 单文件上限为 4 GB；旧版 Windows 的 `Format-Volume` 可能还有 32 GB 卷大小限制，若格式化失败请换用 Windows 11 较新版本或较小容量 U 盘（本机 Windows 11 26300 上 512 MB 临时 VHD 测试通过）。
-- 启动 U 盘链需要 Secure Boot 关闭；BitLocker 系统从 U 盘启动时可能要求恢复密钥。
+- FAT32 单文件上限为 4 GB；旧版 Windows 的 `Format-Volume` 可能还有 32 GB 卷大小限制，若格式化失败请换用 Windows 11 较新版本或较小容量 U 盘（本机 Windows 11 26300 上 512 MB 临时 VHD 测试通过；实体 16 GB U 盘也通过）。
+- 启动 U 盘链需要 Secure Boot 关闭；BitLocker 系统从 U 盘启动时可能要求恢复密钥（未测试）。
 - 主板 BIOS 需允许从 USB/可移动设备进行 UEFI 启动；若启动菜单看不到 U 盘，请检查 USB Boot/UEFI Only 设置和 U 盘文件系统。
-- **不新增或删除任何固件启动项，不改写内部 ESP**；U 盘启动由主板启动菜单选择。
+- **U 盘构建器本身不新增/删除固件启动项，不改写内部 ESP、注册表或任务**；U 盘启动由主板启动菜单选择。固件可能在插入可启动 U 盘后自动枚举一个 U 盘启动项；这不是本工具写入的 BootXXXX。
+- U 盘插入时不会劫持内部系统部署的启动链（v1.5.0 独占路径已实机验证）；旧版 v1.2–v1.4 制作的 U 盘应重新制作。
 - 不修复 Windows 系统分区本身；如果 Windows 也无法启动，本 U 盘不能替代 Windows 修复介质。
-- Windows 内的显示 VBIOS 注册表覆盖（若内部安装启用了显示输出）和启动任务仍在现有 Windows 安装中。通过 U 盘启动不会自动写入它们；如果内部安装损坏或显示/Gen3 未生效，进入 Windows 后重新部署。
+- 纯 U 盘模式不支持 Windows 内显示输出和 Gen3（需系统 profile）；如果内部安装已损坏或需要系统级解锁，进入 Windows 后使用“安装到本机系统”重新部署。
 - 本 U 盘与当前显卡 VBIOS、当前机器和当前 Windows 绑定；更换显卡、刷写 VBIOS 或重装 Windows 后需重新制作。
-- 当前完成的是暂存链、临时 VHD 整盘流程和 GUI/BCD 验证；**实体 U 盘实机启动尚待测试**。
+- 已在本机实体 16 GB U 盘上完成一次 UEFI 启动（原厂状态）：**实体 U 盘启动已实测**；其他 U 盘、主板固件和 BitLocker 场景仍需自行确认。
+
+命令行（高级用户）：
+
+```powershell
+CMP30HX-Unlocker-AllInOne.exe --usb-build-silent E
+CMP30HX-Unlocker-AllInOne.exe --usb-build-silent E gen3=1,rebar=1,sm=0,media=1,display=0
+```
+
+`--usb-build-silent` 只接受可移动 U 盘盘符，**无交互确认**，会格式化 U 盘；开核检测结果和两条安全警告写入 U 盘 `Tools\usb-build.log`，请仅在已确认风险后使用。若静默构建在格式化前失败，命令行额外在 `%TEMP%\CMP30HX-usb-build-error.txt` 追加一条错误诊断（临时目录文件，不写安装目录）；GUI 构建失败只在界面日志/对话框显示。
 
 ## 40HX / P104 解锁软件冲突检测（v1.3.0）
 
@@ -349,6 +410,7 @@ Windows 侧：
 - 安装时在 GPU 类键写入显示/RM profile 和运行时生成的 VBIOS 覆盖；显示输出关闭时移除显示 VBIOS/显示专用 profile，只保留 CPU-RM/GSP-off 与 Gen3 相关设置。旧 EFI 的启动项如果存在则复用，否则从 Windows Boot Manager 的 HD 设备路径新建。
 - `\EFI\30HX\FEATURES.CFG` 的 `TPC`、`MEDIA`、`DISPLAY` 三个位由显示 EFI 在每次启动时读取；文件缺失时按历史行为全部启用。显示 EFI 在 ESP 日志中记录 `CMPUNLOCKER-FEATURES` 和 `FUSE_FEATURES`。
 - 不修改 BIOS，不刷写 SPI/VBIOS，不写 OTP。详细架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+- **U 盘启动模式（v1.5.0）**：U 盘使用自己的旧 EFI、独占路径显示 EFI（`\EFI\CMP30HX-USB\BOOTX64.EFI`）和 `bcdboot /s` 生成的 Windows Boot Manager/BCD，不注册 Windows 任务、不写 ESP/注册表；因此启动阶段的 Gen3/ReBAR/24SM/视频/显示 fuse 解锁中，实测只有 24 SM 与 8 GiB ReBAR 能在 Windows 内保持，显示输出和 Gen3 需要系统部署的 profile/任务。
 
 ## 安装内容与文件位置
 
@@ -404,7 +466,7 @@ C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe --vbios-selftest C:\Temp\cm
 
 自检报告写入指定目录的 `vbios-selftest.txt`。也可以追加一个 VBIOS 文件路径作为第三个参数进行离线自检。
 
-- U 盘救援盘制作日志：`C:\ProgramData\CMP30HX-Unlocker\install.log` 中以 `[USB]` 标记的条目。
+- U 盘启动盘/救援盘制作日志：只写入 U 盘 `Tools\usb-build.log`（v1.5.0 起不再写本机 `install.log`）；安全提示与开核检测同样在 U 盘日志中。
 - 制作完成后，U 盘上的 `Tools\rescue-build-info.txt` 记录本次 VBIOS、FWSEC、显示 EFI 和生成选项；`USB_RESCUE_README.txt` 为使用说明。可在管理员命令行核对 U 盘 BCD：
 
 ```powershell
@@ -413,11 +475,11 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 
 ## 卸载 / 备份
 
-软件内“卸载 / 清理”按钮在当前版本（v1.4.1）中会**清除本项目的安装目录和全部系统改动**，包括：
+软件内“卸载 / 清理”按钮在当前版本（v1.5.0）中会**清除本项目的安装目录和全部系统改动**，包括：
 
 - `C:\ProgramData\CMP30HX-Unlocker\` 整个安装目录：主程序、`Gen3Set.exe`、`GPU-Z.exe`、`config.ini`、日志、工具、许可证、每次安装的备份，以及 `conflict-backup\`；
 - 本项目计划任务 `CMP30HX-ChainBootNext`、`CMP30HX-Gen3Speed`，以及旧版集成组件任务 `CMP30HX-DisplayBootNext`、`CMP30HX-PCIe-Speed`（按“清除”处理，不恢复）；
-- 所有描述含 `CMP30HX` 的固件启动项（包括旧显示启动项）及 `BootOrder` 引用；下次启动回退 Windows Boot Manager；
+- 所有描述含 `CMP30HX` 的固件启动项（包括旧显示启动项）及 `BootOrder` 引用；v1.5.0 起还用 `bcdedit` 删除 BCD 中的对应固件应用条目，防止重启后固件重新生成这些项；下次启动回退 Windows Boot Manager；
 - ESP 的 `\EFI\CMP30HX\`、`\EFI\30HX\` 整个项目目录（含其中的旧 `.bak` 备份），以及根目录载荷、marker、`tx.ini`、`chain-target.txt`、`loader.log` 和共享显示日志 `\EFI\40HX\LOGS\L*.LOG`；
 - GPU 显示/RM 注册表 profile 值与 `vbios` 覆盖；
 - 旧版显示安装器目录 `C:\ProgramData\cmp-display`（安装后的 `Gen3Set.exe --status` 可能在正常使用期间重新生成该目录，卸载时在任务删除后会再次清除）；
@@ -426,7 +488,7 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 不自动删除的内容：
 
 - 桌面、下载目录、构建目录中的 `CMP30HX-Unlocker-AllInOne.exe`/`CMP30HX-Unlocker.exe` 副本；
-- 已制作好的外置 U 盘救援盘及其 `Tools\` 副本；
+- 已制作好的外置 U 盘启动盘/救援盘及其 `Tools\` 副本；
 - 非本项目管理的第三方文件，例如 40HX 的 `\EFI\40HX\REBAR.CFG`、40HX 显卡注册表 profile，或 P104Unlock 的 `C:\ProgramData\PSeriesUnlockNative` 状态备份。这些可通过“冲突检测”单独处理。
 
 > **注意**：卸载不保留安装目录、备份和日志；“卸载后不可恢复”也适用于 `conflict-backup` 中的冲突清理还原数据。卸载过程中会删除本项目所有任务和启动项，并尝试自删除；如果某个步骤失败，程序会报错而不会假装成功或继续自删除。若需要保留当前显示/Gen3 配置的证据，请先导出日志或备份。
@@ -454,8 +516,10 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 - 显示 EFI 的 FWSEC 元数据/长度不兼容时无法自动重建为可用的新 FWSEC 映像。
 - 显示 EFI 的功能开关依赖 `\EFI\30HX\FEATURES.CFG`；旧版 v1.3.0 及更早的显示 EFI 不识别该文件，需重新部署 v1.4.0 才能使用可选开关。
 - 本版对 24SM/视频开关的验证使用实机重启、CUDA SM 数、NVIDIA fuse 寄存器读取和旧 EFI/显示 EFI 日志；未进行实体播放器中的 NVDEC/NVENC 编解码负载测试。
-- U 盘救援盘目前只支持有盘符的可移动磁盘；尚未完成实体 U 盘的 UEFI 启动测试。使用前请先在同一台机器的 BIOS 启动菜单确认能选择该 U 盘。
-- U 盘救援盘使用 `bcdboot /s` 写入 Windows Boot Manager/BCD，不添加固件启动项；它不会修复损坏的 Windows 系统分区，也不会自动重写内部 ESP 或注册表中的显示覆盖。
+- U 盘启动模式只支持有盘符的可移动磁盘；已在本机一个实体 16 GB U 盘上完成 UEFI 启动，其他 U 盘/主板固件、BitLocker 场景仍需自行验证。使用前请先在同一台机器的 BIOS 启动菜单确认能选择该 U 盘。
+- 纯 U 盘模式只提供启动阶段解锁：Windows 内实测 24 SM 与 8 GiB ReBAR 可保持，但**显示输出与 Gen3 不生效**（需要系统部署写入的显示 VBIOS/显示/RM profile 与 Gen3 任务）；NVDEC/NVENC 仅验证启动阶段 fuse 日志，未做实际编解码负载。
+- U 盘启动模式不会移除本机已有的系统部署，因此本机已安装时拔掉 U 盘不会恢复默认；需要恢复默认时先执行“卸载 / 清理”并重启。U 盘显示 EFI 使用独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI`；旧版 v1.2–v1.4 制作的 U 盘请用 v1.5.0 重新制作，避免与内部链冲突。
+- U 盘启动盘使用 `bcdboot /s` 写入 Windows Boot Manager/BCD，不添加固件启动项；它不会修复损坏的 Windows 系统分区，也不会自动重写内部 ESP 或注册表中的显示覆盖。
 - 冲突检测只覆盖已知/常见位置和命名（见上文表格），不是完整的系统取证扫描；任意自定义目录、改名的工具、其他 P104/40HX 变体或纯注册表策略可能不会被发现。程序目录只会在常见用户/Program Files/ProgramData 路径及有限深度内按已知标记文件搜索。
 - 40HX 清除不会自动清理其显卡级显示注册表 profile、Windows 快速启动/ASPM 设置或其他 OEM/第三方调整；需要彻底移除 40HX 解锁时仍应参考原工具。P104Unlock 的 `.state` 文件注明用于恢复，清除前请确认无需保留人工恢复数据。
 - 冲突组件清除为整组件操作，不提供逐文件选择；清除程序目录/状态目录会先备份但会删除原目录，运行中的程序需要先关闭。还原服务只恢复注册表登记，不会自动启动服务；还原可能覆盖清理后新建的同名项，仅当前机器有效。
@@ -463,7 +527,8 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 - 卸载自删除依赖一个离线的 PowerShell 辅助进程在程序退出后删除安装目录；如果辅助进程无法启动，程序会报错并避免继续自删除；如果进程已启动但随后因安全软件/组策略无法完成删除，安装目录可能残留。
 - v1.4.1 的开核前检测是只读软件检查：优先读取 CUDA 报告的当前 SM 数，并辅以最近 EFI 日志中的 `sms=`/`tpc=`/`TPC-UNLOCK` 记录；它**不是**对芯片物理熔丝的直接测量，也无法在所有情况下证明“该卡从未有屏蔽核心”。日志不可读、从未运行过本工具或已被其他工具开核时，检测结论会明确标注不确定性。
 - 开核损毁警告和接口清洁警告是**咨询性安全提示**，不能替代供电/散热检查、断电清洁和硬件自检；本版没有进行真实的硬件损坏试验。命令行 `--install-silent` 只把检测和警告写入日志，不弹出交互确认，使用者必须自行确认风险。
-- 本机测试期间，4K160 显示输出在部分**热重启**后曾出现短暂画面异常，冷启动和最终全开状态正常；该问题未纳入 v1.4.1 的修复范围。若遇到显示异常，请先完全关机断电并检查接口后再开机，必要时使用核显或第二显卡。
+- 本机测试期间，4K160 显示输出在部分**热重启**后曾出现短暂画面异常，冷启动和最终全开状态正常；该问题未纳入 v1.4.1/v1.5.0 的修复范围。若遇到显示异常，请先完全关机断电并检查接口后再开机，必要时使用核显或第二显卡。
+- 卸载时 `bcdedit` 清理只匹配描述中含 `CMP30HX` 的项目条目；如果固件/其他工具自行创建了不同名称的条目或重新枚举 U 盘启动项，本工具不会删除它们。U 盘插入时固件可能自动生成一个 `UEFI: Generic STORAGE DEVICE ...` 启动项，不属于本项目写入。
 
 ## 从源码构建
 
@@ -475,7 +540,7 @@ cd CMP30HX-AllInOne-Unlocker
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-构建输出为 x64 单文件：`dist\CMP30HX-Unlocker-AllInOne.exe`。构建脚本会把 `assets\` 打包成 `CMP30HX.assets.zip` 并嵌入 exe；固定的 `display-override.rom` 已移除，显示覆盖在安装时由当前显卡的 VBIOS 生成。v1.4.0 的带功能开关显示 EFI 由 `third_party/cmp30hx-display-unlock/efi/` 中的两个源码补丁重建；重建步骤、Rust 版本和功能开关协议见 [docs/BUILDING.md](docs/BUILDING.md) 与 [显示 EFI 构建说明](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/blob/main/third_party/cmp30hx-display-unlock/efi/README.md)。
+构建输出为 x64 单文件：`dist\CMP30HX-Unlocker-AllInOne.exe`。构建脚本会把 `assets\` 打包成 `CMP30HX.assets.zip` 并嵌入 exe；固定的 `display-override.rom` 已移除，显示覆盖在安装时或 U 盘构建时由当前显卡的 VBIOS 生成。v1.4.0 的带功能开关显示 EFI 由 `third_party/cmp30hx-display-unlock/efi/` 中的两个源码补丁重建；v1.5.0 的 U 盘模式不新增二进制资产，只是把 U 盘显示 EFI 写到独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI`（`AppPaths.UsbDisplayEfiPath`），并新增 `--usb-build-silent`。重建步骤、Rust 版本和功能开关协议见 [docs/BUILDING.md](docs/BUILDING.md) 与 [显示 EFI 构建说明](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/blob/main/third_party/cmp30hx-display-unlock/efi/README.md)。
 
 详细构建说明见 [docs/BUILDING.md](docs/BUILDING.md)。
 
@@ -548,8 +613,11 @@ v1.4.0 makes **24 SM (dynamic TPC), NVDEC/NVENC and DP/DVI display output indepe
 
 v1.4.1 adds **pre-unlock safety checks and hardware warnings** without changing any EFI, VBIOS or firmware asset. When 24 SM is selected, the GUI first performs a read-only masked-core check through the installed CUDA driver (`System32\nvcuda.dll`, no CUDA Toolkit required) for the current SM count, plus the latest EFI logs (`sms=`, `FUSE_FEATURES ... tpc=`, and the `TPC-UNLOCK` disabled-TPC mask in `loader.log`). It reports 22 SMs as masked/unavailable cores, reports 24 SMs with a recorded mask as already unlocked, and explicitly states uncertainty when the logs are unreadable or no mask is recorded; it is not a direct physical fuse measurement. A warning dialog about potential GPU damage (power/thermal/current stress, instability, artifacts, driver issues and warranty) then requires confirmation. When DP/DVI display output is selected, a separate dialog requires confirming that the PC has been fully powered off and the monitor/30HX DP/DVI ports and both cable plugs cleaned of dust, metal debris or bent pins, because conductive debris can short pins and burn the GPU or monitor. Both dialogs default to **No** and cancel the install/USB build; the same checks run before the GUI install and USB rescue creation, and their results are written to the installer log. `--install-silent` logs the check and warnings but shows no interactive prompt. Real-hardware tests on 2026-12-31 verified the detection at 24 SMs with `GPC0 mask=0x1` (2 SMs), all six detection-message branches, the warning dialogs' default-No focus and screenshots, and a final cold boot with 24 SMs, 8 GiB BAR1, Gen3 x16 and dual-display 4K160. No physical hardware-damage test was performed. Separately, a transient post-warm-reboot 4K160 display anomaly observed on the test machine remains unresolved and is outside this release's scope.
 
+v1.5.0 adds a **USB boot deployment mode** to the one-click deployment flow. The GUI now has a deployment-mode choice: install to the local system, or `U盘启动` (write the USB only, do not modify the system). USB mode formats a selected removable drive as FAT32 and writes the legacy/display EFI chain, the current-VBIOS-rebuilt display EFI, the feature file and a `bcdboot /s` Windows Boot Manager/BCD. It does **not** write the internal ESP, GPU registry profile/`vbios`, scheduled tasks, firmware `BootOrder`/`BootNext`, or `C:\ProgramData\CMP30HX-Unlocker`; build logs and safety warnings go to `Tools\usb-build.log` on the USB. The USB display EFI uses the exclusive path `\EFI\CMP30HX-USB\BOOTX64.EFI`, while the internal deployment keeps `\EFI\30HX\BOOTX64.EFI`, because the legacy EFI's `chain-target.txt` pin scans every volume and an inserted USB would otherwise hijack the internal boot chain. Verified on a physical 16 GB USB drive: the build leaves the system snapshot unchanged; pure USB boot enters Windows with 24 SMs and 8 GiB BAR1 while display output remains `Disabled/No` and Gen3 does not become active (both require the Windows profile/tasks); a normal reboot without selecting the USB returns to the stock 22 SMs, 64 MiB BAR1 and display-off state; and with a final all-on system deployment plus the USB inserted, the internal ESP chain still runs (USB logs unchanged, active BCD Q:, 24 SMs, display enabled, 8 GiB BAR1, Gen3 x16). The uninstaller now also removes the firmware BCD application entries via `bcdedit`, so a `CMP30HX Unlock` entry is not restored after reboot. `--usb-build-silent <drive> [gen3=1,rebar=1,sm=1,media=1,display=1]` is available for scripted USB builds. No EFI, VBIOS or firmware assets changed. The previously observed transient post-warm-reboot 4K160 display anomaly remains outside this release's scope.
+
 ## Changelog
 
+- **v1.5.0** — added the USB boot deployment mode to one-click deployment (USB-only writes with no internal ESP/registry/tasks/firmware-entry/ProgramData changes; logs only on the USB), moved the USB display EFI to the exclusive `\EFI\CMP30HX-USB\BOOTX64.EFI` path to stop USB insertion from hijacking the internal boot chain, added `--usb-build-silent`, and added `bcdedit`-based cleanup of project firmware BCD entries to uninstall. A physical 16 GB USB test verified zero system changes, pure USB boot (24 SM / 8 GiB BAR1; display/Gen3 need the system profile and do not work in pure USB mode), a normal reboot back to stock defaults, and coexistence with an all-on internal deployment. No EFI/VBIOS/firmware assets changed. The warm-reboot 4K160 display anomaly remains unresolved and outside this release.
 - **v1.4.1** — added pre-unlock masked-core detection (CUDA current SM count + EFI/loader log TPC masks), a GPU damage-risk warning, and a mandatory DP/DVI connector cleaning warning about conductive debris shorting pins and burning the GPU/monitor. Both confirmations default to No, run before GUI install and USB rescue writes, and are logged; silent installs log but do not prompt. No EFI/VBIOS/firmware assets or boot tasks changed. Verified on the real 30HX: 24 SM / `GPC0 mask=0x1`, six detection text branches, UI captures, final cold boot with all features on (24 SM, 8 GiB BAR1, Gen3 x16, 4K160) and no temporary tasks. No hardware-damage experiment was performed; detection is advisory software inspection, not a physical fuse read. The observed warm-reboot 4K160 display anomaly remains outside this release's scope.
 - **v1.4.0** — made 24 SM (TPC), NVDEC/NVENC and DP/DVI display output independently optional. Rebuilt the display EFI with runtime feature switches read from `\EFI\30HX\FEATURES.CFG`, synchronized with the legacy TPC/media markers; display-off skips the display stage and omits the display VBIOS/display-only RM profile while retaining CPU-RM/GSP-off and Gen3 settings. UI checkboxes now load the deployed selection; USB rescue stages include the feature file. Verified on the real 30HX with reboot tests for SM/video-off, display-off and all-on modes; final EFI/configuration is all-on. No physical USB boot or media-playback test.
 - **v1.3.0** — added 40HX/P104 unlock-software residue/conflict detection and component-level backup/clear/restore; rewrote uninstall to remove all project files, tasks, CMP30HX firmware entries, ESP files/logs, GPU profile/`vbios`, and the legacy `cmp-display` directory, then self-delete the installation directory. Validated with synthetic detection fixtures, cleanup/restore tests for files/directories/registry values/tasks/services/UEFI entries/ESP/40HX boot fallback, and full uninstall/reinstall cycles, then reinstalled v1.3.0. No physical 40HX/P104 hardware was available; final install was not reboot-verified.

@@ -56,7 +56,7 @@ This extracts the embedded display EFI template, reads the current VBIOS via NvA
 - The feature flags are in `InstallOptions` (`Gen3`, `ReBar`, `Sm`, `Media`, `Display`) and `AppPaths.DisplayFeaturesPath`.
 - `Installer.DeployEsp` writes `\EFI\30HX\FEATURES.CFG` with `TPC`, `MEDIA` and `DISPLAY` bits and synchronizes the old-EFI `tu116-tpc-unlock.txt`/`tu116-media.txt` markers.
 - `Installer.ApplyRegistry` writes the display VBIOS and full display/RM profile only when `Display` is true. When false it removes `vbios` and `AppPaths.DisplayOutputDwords`, while retaining `EnableGpuFirmware=0`, `RmDisableGspLoad=1` and the Gen3 `RMPcieLinkSpeed` setting.
-- `MainForm` loads the installed `config.ini` selection at startup; the U盘救援 stage writes the same feature file.
+- `MainForm` loads the installed `config.ini` selection at startup; the U 盘启动 stage writes the same feature file.
 - The display EFI reads the file before GPU mutation; a missing file keeps all three stages enabled. The source changes are the second patch documented below.
 
 ## Conflict detection, cleanup and uninstall (v1.3.0)
@@ -67,7 +67,7 @@ The `冲突检测` GUI button is compiled from `src/ConflictDialog.cs`, `src/Con
 - cleanup operations use `sc.exe`, PowerShell task cmdlets, `reg.exe`, direct file operations and `UefiBoot` writes;
 - backups are written under `C:\ProgramData\CMP30HX-Unlocker\conflict-backup\` with a text manifest and copied files/registry exports/task XML/NVRAM snapshots.
 
-The full uninstall path is in `Installer.Uninstall`. It removes all tasks, ESP project files/directories, firmware entries, GPU profile values, the legacy `C:\ProgramData\cmp-display` directory and backups, then starts a detached PowerShell helper to self-delete the installation directory after process exit. Tests for these features used synthetic files, registry values, scheduled tasks, services, firmware entries and an ESP test directory; see [VERIFICATION.md](VERIFICATION.md).
+The full uninstall path is in `Installer.Uninstall`. It removes all tasks, ESP project files/directories, firmware entries (raw `BootXXXX`/`BootOrder` plus `bcdedit` deletion of the BCD firmware-application entries), GPU profile values, the legacy `C:\ProgramData\cmp-display` directory and backups, then starts a detached PowerShell helper to self-delete the installation directory after process exit. Tests for these features used synthetic files, registry values, scheduled tasks, services, firmware entries and an ESP test directory; see [VERIFICATION.md](VERIFICATION.md).
 
 ## Pre-unlock safety checks (v1.4.1)
 
@@ -80,22 +80,35 @@ No asset, EFI or VBIOS change was made in v1.4.1. The new runtime code is ordina
 
 The `nvcuda.dll` interface is the installed NVIDIA driver's system runtime, not a redistributed library. Building requires no additional references beyond the existing .NET Framework 4.x assemblies. The verification harnesses are not part of the repository or release.
 
+## USB-only deployment mode (v1.5.0)
+
+No asset, EFI or VBIOS change was made in v1.5.0. The mode is implemented in C# and uses the existing embedded assets:
+
+- `AppPaths.UsbDisplayEfiPath = "\EFI\CMP30HX-USB\BOOTX64.EFI"`; the internal `AppPaths.DisplayEfiPath = "\EFI\30HX\BOOTX64.EFI"` is unchanged. The USB path is unique because the legacy loader's chain-target pin scans every volume; using the internal path on the USB would let an inserted USB hijack the internal boot chain.
+- `src/UsbRescue.cs` writes the display EFI and `chain-target.txt` using the USB-only path, removes any `\EFI\30HX\BOOTX64.EFI` collision, and routes all build messages to `Tools\usb-build.log` on the USB (no `install.log` or `C:\ProgramData` write). `UsbRescue.CreateCore` takes the non-removable override only for tests.
+- `src/MainForm.cs` adds the `部署方式` radio group (`rdoSystem`/`rdoUsb`/`lblMode`), switches the primary button between system install and `一键写入 U 盘启动`, and uses the same `OnUsbRescue` flow before staging/formatting. `UsbRescueDialog` optionally takes the current internal-install state and shows the red warning when the machine already has a system deployment. The display-cleaning dialog has a USB-specific variant.
+- `src/Program.cs` adds `--usb-build-silent <drive> [gen3=1,rebar=1,sm=1,media=1,display=1]`; `ParseUsbOptions` accepts comma/semicolon-separated `key=0|1`. A failed silent build writes a short diagnostic to `%TEMP%\CMP30HX-usb-build-error.txt` only.
+- `src/UefiBoot.cs` adds `RemoveProjectEntriesWithBcdEdit` / `ProjectBcdEntriesPresent`: it parses `bcdedit /enum firmware`, finds entries whose description contains `CMP30HX`, and deletes them by GUID. `src/Installer.cs` calls this after raw UEFI cleanup so the firmware cannot restore the entry on the next boot.
+
+The physical test used a 16 GB USB drive and verified that the build leaves the system snapshot unchanged. Pure USB boot was verified separately from the final internal deployment; see [VERIFICATION.md](VERIFICATION.md).
+
 ## USB boot/rescue builder
 
-The GUI button `U盘救援` is compiled from `src/UsbRescue.cs` and `src/UsbRescueDialog.cs`.
+The GUI modes `U盘启动` and `U盘救援` are compiled from `src/UsbRescue.cs` and `src/UsbRescueDialog.cs`.
 
 Runtime path:
 
 1. Read the currently running VBIOS and build the display EFI/FWSEC, exactly as the installer does. This is done in a staging tree before the U 盘 is formatted; the stage also gets the selected feature file and old-EFI markers.
 2. Quick-format the selected removable volume as FAT32 (`Format-Volume`).
 3. Run `bcdboot <Windows> /s <Drive>: /f UEFI` to create Windows Boot Manager/BCD on the U 盘. `/s` avoids creating a firmware boot entry.
-4. Copy the staged legacy EFI chain, markers, `EFI\30HX\FEATURES.CFG`, tool copy and readme over the volume.
-5. Verify required files and log `[USB]` messages to `install.log`.
+4. Copy the staged legacy EFI chain, markers, `EFI\30HX\FEATURES.CFG`, tool copy and readme over the volume; the display EFI is at `\EFI\CMP30HX-USB\BOOTX64.EFI`.
+5. Verify required files and write the build log to `Tools\usb-build.log` on the USB.
 
-The feature has been tested on a temporary VHD (FAT32/MBR) for the format, bcdboot, chain-copy and BCD-file steps. A physical USB drive and a real USB UEFI boot have not yet been tested. The original working files can be inspected on the U 盘:
+The feature was tested on a temporary VHD (FAT32/MBR) in v1.2.0 and on a physical 16 GB USB drive with a real UEFI boot in v1.5.0. The pure USB boot and internal-deployment coexistence results are in [VERIFICATION.md](VERIFICATION.md). The original working files can be inspected on the U 盘:
 
 ```text
 \Tools\rescue-build-info.txt
+\Tools\usb-build.log
 \USB_RESCUE_README.txt
 ```
 

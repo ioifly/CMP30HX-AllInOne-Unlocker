@@ -53,13 +53,6 @@ namespace Cmp30HxAllInOne
         private static void Log(Action<string> log, string message)
         {
             if (log != null) log(message);
-            try
-            {
-                Directory.CreateDirectory(AppPaths.InstallDir);
-                File.AppendAllText(AppPaths.InstallLog,
-                    "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] [USB] " + message + "\r\n", Utf8NoBom);
-            }
-            catch { }
         }
 
         public static List<RemovableDriveInfo> ListRemovableDrives()
@@ -123,6 +116,17 @@ namespace Cmp30HxAllInOne
 
                 Log(log, "U 盘救援链构建: 设备=" + st.DriverDesc + "，驱动=" + st.DriverVersion + "，VBIOS=" + st.VbiosVersion +
                          "，SecureBoot=0");
+                if (opt.Sm)
+                {
+                    SmCheckResult smCheck = SmCheck.Detect(st.EspRoot);
+                    string smSummary = (smCheck.Summary ?? "").Replace("\r\n", " ; ").Replace("\n", " ; ").Replace("\r", " ; ");
+                    Log(log, "开核前核心屏蔽检测: " + smSummary);
+                    Log(log, "开核风险警告: " + SafetyWarnings.SmDamageWarning);
+                }
+                if (opt.Display)
+                {
+                    Log(log, "显示输出解锁前接口警告: " + SafetyWarnings.DisplayCleaningWarning);
+                }
 
                 NvVbiosImage nv = NvApiVbios.Read();
                 if (!nv.Success)
@@ -164,9 +168,9 @@ namespace Cmp30HxAllInOne
                     CopyFile(src, Path.Combine(stage, f), log);
                 }
 
-                Directory.CreateDirectory(Path.Combine(stage, "EFI\\30HX"));
-                File.WriteAllBytes(Path.Combine(stage, "EFI\\30HX\\BOOTX64.EFI"), displayEfiPatched);
-                Log(log, "显示 EFI 已写入暂存目录，sha256=" + displayPatchedHash);
+                Directory.CreateDirectory(Path.Combine(stage, "EFI\\CMP30HX-USB"));
+                File.WriteAllBytes(Path.Combine(stage, "EFI\\CMP30HX-USB\\BOOTX64.EFI"), displayEfiPatched);
+                Log(log, "显示 EFI 已写入暂存目录（U 盘独占路径 " + AppPaths.UsbDisplayEfiPath + "），sha256=" + displayPatchedHash);
 
                 string tx = "# CMP 30HX All-in-One\r\n" +
                             "output = quiet\r\n" +
@@ -175,7 +179,7 @@ namespace Cmp30HxAllInOne
                             "i_know_what_i_am_doing = 0\r\n" +
                             "reconnect = off\r\n";
                 WriteText(Path.Combine(stage, "tx.ini"), tx);
-                WriteText(Path.Combine(stage, "chain-target.txt"), AppPaths.DisplayEfiPath + "\r\n");
+                WriteText(Path.Combine(stage, "chain-target.txt"), AppPaths.UsbDisplayEfiPath + "\r\n");
 
                 WriteMarker(stage, "tu116-gen3.txt", "CMP30HX_TU116_GEN3_V1=1", opt.Gen3);
                 WriteMarker(stage, "tu116-rebar.txt", "CMP30HX_TU116_REBAR_8G=1", opt.ReBar);
@@ -227,6 +231,7 @@ namespace Cmp30HxAllInOne
 
                 string info = "CMP30HX All-in-One " + AppPaths.AppVersion + " USB boot/rescue build\r\n" +
                               "created=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" +
+                              "mode=USB-only (files written to this USB only; no internal ESP, registry, tasks or firmware boot variables)\r\n" +
                               "gpu=" + st.DriverDesc + "\r\ndriver=" + st.DriverVersion + "\r\nvbios=" + st.VbiosVersion + "\r\n" +
                               "nvapi image bytes=" + nv.Image.Length + " sha256=" + rawHash + "\r\n" +
                               "base option ROM bytes=" + baseOptionRom.Length + " sha256=" + VbiosTools.Sha256Hex(baseOptionRom) + "\r\n" +
@@ -236,11 +241,14 @@ namespace Cmp30HxAllInOne
                               build.Details + "\r\n" +
                               "display EFI original sha256=" + displayOrigHash + "\r\n" +
                               "display EFI patched sha256=" + displayPatchedHash + "\r\n" +
+                              "display EFI USB path=" + AppPaths.UsbDisplayEfiPath + "\r\n" +
                               "options: Gen3=" + opt.Gen3 + " ReBar=" + opt.ReBar + " Sm=" + opt.Sm +
                               " Media=" + opt.Media + " Display=" + opt.Display + "\r\n" +
                               "toolIncluded=" + toolIncluded + "\r\n" +
                               "Windows Boot Manager: added on the USB by bcdboot /s when the drive is written.\r\n" +
-                              "Boot entries: no firmware BootXXXX entries were created by this build.\r\n";
+                              "Boot entries: no firmware BootXXXX entries were created by this build.\r\n" +
+                              "System changes: none. The internal ESP, GPU registry profile/vbios, scheduled tasks, C:\\ProgramData and BootOrder/BootNext are not written by the USB builder.\r\n" +
+                              "Build log: Tools\\usb-build.log on this USB.\r\n";
                 WriteText(Path.Combine(toolsPath, BuildInfoName), info);
 
                 string readme = BuildUsbReadme(opt, toolIncluded);
@@ -285,15 +293,27 @@ namespace Cmp30HxAllInOne
             sb.AppendLine("重要说明");
             sb.AppendLine("  - 制作本 U 盘时已将其格式化为 FAT32，U 盘上的原有数据已被清空。");
             sb.AppendLine("  - 本 U 盘启动链使用未签名 EFI，Secure Boot 必须关闭。");
-            sb.AppendLine("  - 本功能不会新增或删除固件启动项，不会改写内部 ESP 的现有启动链；");
-            sb.AppendLine("    U 盘启动时通过主板启动菜单选择即可。");
+            sb.AppendLine("  - 本模式只写入本 U 盘：不会写入内部 ESP，不会修改 GPU 注册表 profile/vbios，");
+            sb.AppendLine("    不会注册计划任务，不会新增/删除固件启动项，也不会修改 BootOrder/BootNext；");
+            sb.AppendLine("    启动时通过主板启动菜单选择本 U 盘的 UEFI 启动项即可。");
+            sb.AppendLine("  - 不选择本 U 盘正常启动时，系统使用原有的启动项和 GPU 设置。");
+            sb.AppendLine("    但如果本机之前已经执行过系统部署，那些 ESP 文件、注册表 profile 和计划任务");
+            sb.AppendLine("    不会被本模式删除，拔掉 U 盘后仍会按原有系统部署生效。要恢复默认，请先在");
+            sb.AppendLine("    Windows 中点击“卸载 / 清理”并重启，再制作/使用本 U 盘。");
+            sb.AppendLine("  - U 盘中的 EFI 链负责启动阶段的解锁（Gen3/ReBAR/24SM/视频/显示阶段）。");
+            sb.AppendLine("    Windows 内的显示 VBIOS 覆盖、显示/RM profile 和 Gen3 启动任务属于系统部署，");
+            sb.AppendLine("    本模式不会写入系统。本机实测纯 U 盘启动进入 Windows 后：");
+            sb.AppendLine("    - 24 SM 开核、8 GiB ReBAR 可以保持；");
+            sb.AppendLine("    - 显示输出为 Disabled/No，Gen3 仍为 Gen1/Gen2 上限（不生效）。");
+            sb.AppendLine("    需要 Windows 内显示输出或 Gen3 时，请使用“安装到本机系统”模式。");
             sb.AppendLine("  - U 盘上的 Windows Boot Manager/BCD 由 Windows 的 bcdboot /s 生成，指向本机");
             sb.AppendLine("    已安装的 Windows。它仍要求本机 Windows 分区可用。");
-            sb.AppendLine("  - Windows 中的显示 VBIOS 覆盖（注册表 vbios，若内部安装启用了显示输出）和启动任务仍在内部安装中。");
-            sb.AppendLine("    如果内部安装已损坏或显示/Gen3 未生效，进入 Windows 后运行");
-            sb.AppendLine("    C:\\ProgramData\\CMP30HX-Unlocker\\CMP30HX-Unlocker.exe 并点击“重新部署 / 修复”。");
+            sb.AppendLine("  - 如果本机内部安装已损坏或需要系统级解锁，进入 Windows 后可运行");
+            sb.AppendLine("    C:\\ProgramData\\CMP30HX-Unlocker\\CMP30HX-Unlocker.exe 并点击“重新部署 / 修复”；");
             if (toolIncluded)
-                sb.AppendLine("    本 U 盘 Tools\\" + ToolsExeName + " 也提供一份工具副本用于修复。");
+                sb.AppendLine("    本 U 盘 Tools\\" + ToolsExeName + " 也提供一份工具副本用于系统部署/修复。");
+            sb.AppendLine("  - 本次构建日志与安全提示保存在本 U 盘 Tools\\usb-build.log；制作过程不在");
+            sb.AppendLine("    C:\\ProgramData\\CMP30HX-Unlocker 下写入日志或安装文件。");
             sb.AppendLine("  - 本盘的启动链是与当前 VBIOS / 当前机器绑定的；更换显卡、刷写 VBIOS 或重装");
             sb.AppendLine("    Windows 后请重新制作。");
             sb.AppendLine("  - BitLocker 系统从本 U 盘启动时，可能因启动介质变化而要求输入恢复密钥。");
@@ -319,6 +339,16 @@ namespace Cmp30HxAllInOne
             if (d < 'A' || d > 'Z') throw new ArgumentException("无效的 U 盘盘符。", "letter");
             if (opt == null) opt = new InstallOptions();
 
+            // All messages are buffered and written to the USB itself at the end
+            // (Tools\usb-build.log). The USB-only mode deliberately never creates
+            // C:\ProgramData\CMP30HX-Unlocker or writes install.log on the system.
+            StringBuilder sessionLog = new StringBuilder();
+            Action<string> sink = delegate(string message)
+            {
+                sessionLog.Append("[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + message + "\r\n");
+                if (log != null) log(message);
+            };
+
             string root = d + ":\\";
             DriveInfo di = new DriveInfo(root);
             if (!di.IsReady)
@@ -331,32 +361,58 @@ namespace Cmp30HxAllInOne
 
             string label = "";
             try { label = di.VolumeLabel; } catch { }
-            Log(log, "========== 制作 U 盘启动/救援盘 ==========");
-            Log(log, "目标: " + root + " " + label + "，容量=" + di.TotalSize + " B，文件系统=" + di.DriveFormat);
+            Log(sink, "========== 制作 U 盘启动/救援盘 ==========");
+            Log(sink, "本模式：只写入 U 盘，不修改内部 ESP、GPU 注册表、计划任务、BootOrder/BootNext 或本机安装目录。");
+            Log(sink, "目标: " + root + " " + label + "，容量=" + di.TotalSize + " B，文件系统=" + di.DriveFormat);
 
             string work = Path.Combine(Path.GetTempPath(), "CMP30HX-usb-build-" + Guid.NewGuid().ToString("N"));
             string stage = Path.Combine(work, "stage");
             Directory.CreateDirectory(work);
+            bool formatted = false;
+            Exception failure = null;
             try
             {
                 // Build and validate the complete boot chain before touching the USB.
-                PrepareStage(stage, opt, log);
+                PrepareStage(stage, opt, sink);
 
-                FormatVolume(d, log);
+                FormatVolume(d, sink);
+                formatted = true;
 
                 // bcdboot /s writes only the Windows boot files/BCD to the USB
                 // volume and deliberately does not create a firmware boot entry.
-                RunBcdBoot(d, log);
+                RunBcdBoot(d, sink);
 
                 CopyTree(stage, root);
-                Log(log, "启动链文件已复制到 U 盘");
+                Log(sink, "启动链文件已复制到 U 盘");
 
-                VerifyTarget(root, stage, log);
-                Log(log, "========== U 盘启动/救援盘制作完成 ==========");
-                Log(log, "没有新增或删除任何固件启动项；请从主板启动菜单选择该 U 盘的 UEFI 启动项。");
+                VerifyTarget(root, stage, sink);
+                Log(sink, "========== U 盘启动/救援盘制作完成 ==========");
+                Log(sink, "没有写入内部 ESP、GPU 注册表 profile、计划任务或固件启动项；");
+                Log(sink, "请从主板启动菜单选择该 U 盘的 UEFI 启动项，正常不选该 U 盘则使用原有系统启动。");
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+                throw;
             }
             finally
             {
+                if (formatted)
+                {
+                    try
+                    {
+                        if (failure != null)
+                        {
+                            sessionLog.Append("[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] 制作失败: " +
+                                              failure.Message.Replace("\r", " ").Replace("\n", " ") + "\r\n");
+                        }
+                        WriteText(Path.Combine(root, "Tools\\usb-build.log"), sessionLog.ToString());
+                    }
+                    catch (Exception ex)
+                    {
+                        Log(log, "写入 U 盘构建日志失败（不影响启动文件）: " + ex.Message);
+                    }
+                }
                 try
                 {
                     if (Directory.Exists(work)) Directory.Delete(work, true);
@@ -436,7 +492,7 @@ namespace Cmp30HxAllInOne
             {
                 "EFI\\Boot\\BOOTX64.EFI",
                 "EFI\\CMP30HX\\CMP30HX.EFI",
-                "EFI\\30HX\\BOOTX64.EFI",
+                "EFI\\CMP30HX-USB\\BOOTX64.EFI",
                 "EFI\\30HX\\FEATURES.CFG",
                 "EFI\\Microsoft\\Boot\\bootmgfw.efi",
                 "EFI\\Microsoft\\Boot\\BCD",
@@ -451,7 +507,7 @@ namespace Cmp30HxAllInOne
                     throw new InvalidOperationException("U 盘救援文件校验失败，缺少: " + rel);
             }
             string chain = File.ReadAllText(Path.Combine(root, "chain-target.txt"), Utf8NoBom).Trim();
-            if (!string.Equals(chain, AppPaths.DisplayEfiPath, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(chain, AppPaths.UsbDisplayEfiPath, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("U 盘上的 chain-target.txt 内容不正确: " + chain);
 
             string targetBoot = Path.Combine(root, "EFI\\Boot\\BOOTX64.EFI");

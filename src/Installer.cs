@@ -469,7 +469,16 @@ namespace Cmp30HxAllInOne
             {
                 bootRemoved = UefiBoot.RemoveProjectBootEntries();
                 AppendLog(log, "已移除 CMP30HX 固件启动项 " + bootRemoved + " 个（包括旧显示启动项）并从 BootOrder 删除。");
-                if (UefiBoot.ProjectBootEntriesPresent())
+                int bcdRemoved = 0;
+                try { bcdRemoved = UefiBoot.RemoveProjectEntriesWithBcdEdit(); }
+                catch (Exception ex)
+                {
+                    failures.Add("BCD 固件启动项: " + ex.Message);
+                    AppendLog(log, "清理 BCD 固件应用条目失败: " + ex.Message);
+                }
+                if (bcdRemoved > 0)
+                    AppendLog(log, "已清理 BCD 固件应用条目 " + bcdRemoved + " 个（bcdedit），避免重启后被固件恢复。");
+                if (UefiBoot.ProjectBootEntriesPresent() || UefiBoot.ProjectBcdEntriesPresent())
                 {
                     failures.Add("仍有 CMP30HX 固件启动项残留");
                     AppendLog(log, "检查发现仍有 CMP30HX 固件启动项残留。");
