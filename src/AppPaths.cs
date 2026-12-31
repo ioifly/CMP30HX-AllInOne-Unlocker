@@ -5,7 +5,7 @@ namespace Cmp30HxAllInOne
 {
     internal static class AppPaths
     {
-        public const string AppVersion = "1.5.0";
+        public const string AppVersion = "1.6.0";
 
         public static readonly string CommonData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         public static readonly string InstallDir = Path.Combine(CommonData, "CMP30HX-Unlocker");

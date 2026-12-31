@@ -1,6 +1,6 @@
 # CMP 30HX 全功能一键解锁 (CMP 30HX All-in-One Unlocker)
 
-面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署；v1.2.0 起可在 GUI 中制作 U 盘启动/救援盘；v1.3.0 起可检测 40HX/P104 解锁软件残留并清除/还原冲突，卸载会清除本项目的全部文件和系统改动；v1.4.0 起 24 SM、视频编解码和显示输出也改为可独立取消；v1.4.1 起在开核和显示输出解锁前加入核心屏蔽检测与硬件安全警告；v1.5.0 起“部署方式”可选 **U 盘启动**，一键只写 U 盘、不改本机系统。
+面向 **ASUS / NVIDIA CMP 30HX（TU116，`10DE:2189`）** 的单文件图形化工具：把 PCIe Gen3、8 GiB ReBAR、24 SM 开核、NVDEC/NVENC 视频编解码和 DP/DVI 显示输出解锁整合成一次部署；v1.2.0 起可在 GUI 中制作 U 盘启动/救援盘；v1.3.0 起可检测 40HX/P104 解锁软件残留并清除/还原冲突，卸载会清除本项目的全部文件和系统改动；v1.4.0 起 24 SM、视频编解码和显示输出也改为可独立取消；v1.4.1 起在开核和显示输出解锁前加入核心屏蔽检测与硬件安全警告；v1.5.0 起“部署方式”可选 **U 盘启动**，一键只写 U 盘、不改本机系统；v1.6.0 起 VBIOS 来源可选 **NVAPI 自动读取** 或 **内置 GPU-Z 导出的 VBIOS 文件**。
 
 v1.5.0 的 **U 盘启动模式** 把一键部署的目标分为“本机系统”与“U 盘启动”：选择 U 盘启动后，主按钮变为“一键写入 U 盘启动”，只格式化并写入所选 U 盘。构建过程不写内部 ESP、GPU 注册表 profile/vbios、计划任务、固件启动项、BootOrder/BootNext 或本机安装目录，日志只写入 U 盘 `Tools\usb-build.log`。U 盘显示 EFI 使用独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI`，与内部的 `\EFI\30HX\BOOTX64.EFI` 分离，避免 U 盘插入时被旧 EFI 的跨卷 chain-target 匹配劫持。实测纯 U 盘启动进入 Windows 后可保持 **24 SM 与 8 GiB ReBAR**；**显示输出与 Gen3 依赖 Windows 系统 profile，纯 U 盘模式下不生效**，需要这两项时请使用“安装到本机系统”。
 
@@ -12,6 +12,8 @@ v1.4.1 的 **解锁前安全保护** 在启用开核时先检测当前可用 SM 
 
 v1.5.0 也修复了卸载时固件启动项清理不彻底的问题：除了删除 UEFI `BootXXXX` 和 `BootOrder` 引用，还会调用 `bcdedit` 删除 BCD 中的固件应用条目，避免重启后固件重新生成 `CMP30HX Unlock`。
 
+v1.6.0 的 **VBIOS 提取方案** 在默认 NVAPI 自动读取之外增加“**使用内置 GPU-Z 导出的 VBIOS 文件**”：主界面可运行内嵌的 GPU-Z 2.69.0，用户在 GPU-Z 中点击相机/Save BIOS 保存 `.rom` 后，回到本工具选择该文件并校验（PCI ID `10DE:2189`、30HX Option ROM 布局、PADCTL 站点、FWSEC 元数据）；校验通过后，系统部署与 U 盘构建都使用该文件，走与 NVAPI 相同的显示覆盖/显示 EFI 重建和部署流程。GPU-Z 2.69 没有可用的自动保存命令行，因此导出这一步由用户在其界面中完成；工具不会自动操作 GPU-Z 或刷写显卡。
+
 **v1.1.0 起不再检查、也不使用固定的 VBIOS 版本/覆盖文件**：安装时通过 `NvAPI_GPU_GetVbiosImage` 从当前显卡提取正在运行的 VBIOS 镜像，用该镜像重建显示 VBIOS 覆盖，并从同一镜像提取 FWSEC 写入显示 EFI。原厂运行镜像链可能比完整 Option ROM 少末尾 0xFF 填充（本机实测 326,656 B）；v1.1.1 会自动补齐到 327,168 B。整个过程不刷写 SPI/VBIOS、不写 OTP。
 
 仓库：<https://github.com/ioifly/CMP30HX-AllInOne-Unlocker>  
@@ -19,21 +21,29 @@ v1.5.0 也修复了卸载时固件启动项清理不彻底的问题：除了删�
 
 > 社区实验项目，与 NVIDIA、ASUS、TechPowerUp 无关联。解锁方式是不刷写 SPI/VBIOS、不写 OTP 的易失式 fuse-shadow 解锁，但仍有硬件/驱动/保修及使用条款风险，请阅读文末免责声明。
 
-![界面预览（v1.5.0：部署方式选择“U 盘启动”，本机未安装系统解锁；只写 U 盘，拔盘正常启动即默认）](docs/images/screenshot.png)
+![界面预览（v1.6.0：系统部署全开状态，VBIOS 提取方案已选择并校验 GPU-Z 导出的 cmp30hx-vbios.rom）](docs/images/screenshot.png)
 
-![本机已安装系统解锁时选择 U 盘启动模式的红色警告（v1.5.0：U 盘模式不会移除现有系统部署）](docs/images/usb-installed-warning.png)
+![本机已安装系统解锁时选择 U 盘启动模式的红色警告（v1.6.0：U 盘模式不会移除现有系统部署）](docs/images/usb-installed-warning.png)
 
 ![制作 U 盘启动盘的确认对话框（v1.5.0；只写 U 盘，不写内部 ESP/注册表/任务/固件启动项）](docs/images/usb-dialog.png)
 
-![三个功能可独立取消的勾选示例（v1.5.0 界面；上方运行状态仍为当前已部署的全开状态，勾选变化在重新部署后生效）](docs/images/options.png)
+![三个功能可独立取消的勾选示例（v1.6.0 界面；上方运行状态仍为当前已部署的全开状态，勾选变化在重新部署后生效）](docs/images/options.png)
 
 ![40HX / P104 解锁软件冲突检测（本机实际扫描结果：仅发现 P104Unlock 的 PSeriesUnlockNative 状态备份）](docs/images/conflict.png)
 
 ## 当前版本
 
-- 版本：**v1.5.0**
+- 版本：**v1.6.0**
 - 单文件：`CMP30HX-Unlocker-AllInOne.exe`
 - 图形界面：中文 WinForms（Windows 自带 .NET Framework 4.x / PowerShell）
+- v1.6.0 变更：
+  - 新增“VBIOS 提取方案”设置组：默认 **自动读取（NVAPI 当前运行镜像）**，也可以选择 **使用 GPU-Z 导出的 VBIOS 文件**；
+  - 新增“运行内置 GPU-Z 提取...”按钮：从内嵌资源释放 GPU-Z 2.69.0 到 `%TEMP%\CMP30HX-Unlocker-GPUZ\GPU-Z.exe`（未安装系统部署时也可用）并启动；工具不会自动点击 GPU-Z 界面，也不会刷写显卡；
+  - 新增“选择 .rom 文件...”按钮：读取 GPU-Z 导出的 `.rom/.bin`，校验长度（327,168 B Option ROM、1,047,040 B 完整 dump、或 0x4E000–0x4FE00 B 运行镜像链）、PCI ID `10DE:2189`、PADCTL 和 FWSEC；失败时不切换来源；
+  - 系统部署与 U 盘构建共用 `VbiosSource.Load`：来源为 GPU-Z 文件时 `install.log` 记录 `VBIOS 来源: GPU-Z 导出文件 path=...`，`config.ini` 写入 `vbios_source=gpuz-file` 与 `vbios_source_file=...`；备份文件为 `vbios-gpuz-image.bin`；U 盘 `rescue-build-info.txt` 写入 `source=gpuz-file`；
+  - 新增命令行 `--vbios-file <path>`，可用于 `--install-silent --vbios-file <path>` 和 `--usb-build-silent E --vbios-file <path>`；
+  - 默认 NVAPI 路径保持不变；本版不新增二进制资产（GPU-Z 2.69.0 原本已内嵌），未改动 EFI/VBIOS 固件载荷；
+  - 实测：327,168 B Option ROM 与 1,047,040 B 完整 dump 均通过校验并重建出同一显示覆盖 `585ecb87…`；GPU-Z 文件来源系统部署与 U 盘暂存/VHD 整盘构建通过；本机最终恢复为 v1.6.0 全开系统部署（默认 NVAPI 来源），24 SM/显示/8 GiB ReBAR/Gen3 x16 正常。
 - v1.5.0 变更：
   - 主界面新增“部署方式”：**安装到本机系统** / **U 盘启动（只写 U 盘，不改本机系统）**；主按钮随模式显示“一键解锁并安装 / 重新部署 / 修复”或“一键写入 U 盘启动”；
   - U 盘构建完全只读本机：不写内部 ESP、GPU 注册表 profile/vbios、计划任务、固件启动项、BootOrder/BootNext 或 `C:\ProgramData\CMP30HX-Unlocker`；构建日志写入 U 盘 `Tools\usb-build.log`；
@@ -88,6 +98,7 @@ v1.5.0 也修复了卸载时固件启动项清理不彻底的问题：除了删�
 
 | 功能 | 默认 | 说明 |
 |---|---|---|
+| VBIOS 来源 | NVAPI 自动读取（可选 GPU-Z 导出文件） | v1.6.0 新增；默认读取当前运行镜像，也可运行内置 GPU-Z 导出 `.rom` 后选择该文件；校验 PCI ID/PADCTL/FWSEC 后用于系统部署或 U 盘构建；GPU-Z 需用户手动保存 |
 | PCIe Gen3 x16 | 开（可取消） | 旧版解锁 EFI + Windows 启动任务 `CMP30HX-Gen3Speed` |
 | 8 GiB ReBAR | 开（可取消） | 旧版解锁 EFI 放置 8 GiB BAR1 |
 | 24 SM 开核（TPC 动态） | 可取消（默认开） | 旧 EFI 的 TPC marker + 显示 EFI fuse 阶段；显示 EFI 读取 `\EFI\30HX\FEATURES.CFG` 的 `TPC` 开关。关闭后恢复原厂 SM 数（本机 22 SM）；v1.4.1 起启用前会检测当前 SM 数/EFI 屏蔽掩码并弹出显卡损毁风险确认；纯 U 盘启动实测 24 SM 可在 Windows 内保持 |
@@ -140,6 +151,16 @@ v1.5.0 也修复了卸载时固件启动项清理不彻底的问题：除了删�
 两个确认框都使用“是/否”，**默认焦点在“否(N)”**；选择“否”或关闭对话框会停止本次安装/U 盘制作，不写入任何文件。确认或取消都会在界面日志中记录。命令行 `--install-silent` 没有交互界面：它仍会执行检测并把检测结果、损害警告和清洁警告写入 `install.log`，但**不会等待人工确认**，使用者需自行确保已阅读并接受风险。`--usb-build-silent` 同样不弹出确认框，检测结果和警告写入 U 盘 `Tools\usb-build.log`。
 
 ## 本机验证摘要
+
+**2026-12-31 v1.6.0 内置 GPU-Z VBIOS 来源验证（系统部署 + 临时 VHD U 盘构建）**：
+
+- **最终构建与安装副本**：29,273,600 B，`FileVersion 1.6.0.0`，SHA-256 `B22BDD320DB56C78E3DCA22962144CCA319BC87AC1953E08FD03CAF3075DD82D`；`config.ini` 为 `version=1.6.0` 且五项全开。最终安装状态为默认 NVAPI 来源（`vbios_source=nvapi`），重启后 CUDA **24 SM**、显示 **Enabled/Yes**、BAR1 **8192 MiB**、Gen3 **active x16**；计划任务 `CMP30HX-ChainBootNext` 与 `CMP30HX-Gen3Speed` 均 Ready/SYSTEM，无 `TEMP-*` 任务。本版未改动 EFI/VBIOS 固件载荷：显示 EFI 仍为 549,376 B、SHA-256 `9C40756DC0F438AD2BD52553C3A5A80C0B272546D48C758BFC63EDACC20923E3`。
+- **GPU-Z 命令行探测**：内嵌 GPU-Z 2.69.0 不支持自动保存 BIOS；`/save`、`-savebios`、`/savebios`、`-save` 均未生成文件，只有 `-log` 生效。因此 v1.6.0 采用“内置 GPU-Z 引导导出 + 用户选择 `.rom` + 校验”的方式；工具不会自动操作 GPU-Z 界面。
+- **内置 GPU-Z 释放**：管理员探针调用 `GpuZTool.EnsureExecutable()` 成功将内嵌 GPU-Z 释放到 `%TEMP%\CMP30HX-Unlocker-GPUZ\GPU-Z.exe`（11,640,832 B），哈希 `064150DEBA75FA350CC46CD778345399DC12E059AE5FE2798B382074AEC2C76B` 与仓库 `assets/tools/GPU-Z.exe` 一致。
+- **文件校验**：327,168 B 原厂 Option ROM（`107fab88…`）与 1,047,040 B 完整 dump（`f3d08f0d…`）均通过 PCI ID、PADCTL 站点和 FWSEC 元数据校验，并重建出同一个显示覆盖 `585ecb871016a4f02d64bb7e16bd32ce2f260115bb197c89af4fdc93ecba24cd`。默认 NVAPI 路径仍能正确读取当前运行镜像。
+- **文件来源系统部署**：`--install-silent --vbios-file <327,168 B Option ROM>` 退出码 0；`install.log` 记录 `VBIOS 来源: GPU-Z 导出文件 path=...`，`config.ini` 写入 `vbios_source=gpuz-file` 与 `vbios_source_file=...`；备份包含 `vbios-gpuz-image.bin`（327,168 B，`107fab88…`）、`vbios-option-rom.bin` 与 `display-override-built.rom`（`585ecb87…`）。随后用默认 `--install-silent` 重新部署，最终状态恢复为 NVAPI 来源。
+- **文件来源 U 盘构建**：当前实体 U 盘已拔除（无 `E:`）。使用同一 `UsbRescue.CreateCore` 流程在 512 MB 临时 VHD（V:，FAT32，卷标 `GPUZTEST`）上构建成功：`bcdboot exit=0`，校验通过；U 盘显示 EFI 为 `549,376 B / 9C40756D…`，`Tools\display-override-auto.rom` 为 `585ECB87…`，独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI` 正确，`\EFI\30HX\BOOTX64.EFI` 不存在；`rescue-build-info.txt` 记录 `version 1.6.0`、`source=gpuz-file`、来源文件名/长度/哈希和 `source image bytes=327168`。
+- **限制**：v1.6.0 未在实体 U 盘上重新构建或做实体 U 盘启动测试（U 盘当时不在）；仅用临时 VHD 验证文件来源的 U 盘构建。未自动化点击 GPU-Z 界面，“运行内置 GPU-Z”后需要用户手动点击 Save BIOS；导出的是 GPU-Z 所选的当前运行镜像，若之前已有显示覆盖，导出文件也会是覆盖镜像。
 
 **2026-12-31 v1.5.0 U 盘启动模式与零系统改动验证（实体 16 GB U 盘）**：
 
@@ -228,42 +249,88 @@ v1.5.0 也修复了卸载时固件启动项清理不彻底的问题：除了删�
 
 1. Windows 10/11 x64，UEFI 启动。
 2. **Secure Boot 必须关闭**（旧版解锁 EFI 和显示 EFI 未做受信签名）。
-3. 已安装可用的 CMP 30HX 驱动；**不检查/限制驱动版本**，但驱动必须提供 `NvAPI_GPU_GetVbiosImage` 接口（本机 621.72 验证）。本工具不安装或修改驱动。
-4. **不要求固定的 VBIOS 版本**。安装器会读取当前运行中的 VBIOS 镜像；该镜像需符合本补丁的 30HX TU116 布局（0x4E000–0x4FE00 B 的运行镜像链，缺失的末尾 0xFF 填充会自动补齐为 327,168 B；也支持 1,047,040 B 完整 dump），FWSEC 需为 40,432 B 且元数据与显示 EFI 兼容。当前仅 ASUS CMP 30HX `90.16.58.00.21` 经过实机验证；其他 30HX VBIOS 版本属于实验性支持，布局/FWSEC 不匹配时会在写入系统前中止。
+3. 已安装可用的 CMP 30HX 驱动；**不检查/限制驱动版本**。默认 NVAPI 来源要求驱动提供 `NvAPI_GPU_GetVbiosImage` 接口（本机 621.72 验证）；选择 GPU-Z 导出的 VBIOS 文件时，构建不再依赖该接口读取 VBIOS，但设备检测、驱动状态和系统部署/U 盘制作的其他步骤仍需可用驱动。本工具不安装或修改驱动。
+4. **不要求固定的 VBIOS 版本**。默认来源读取当前运行中的 VBIOS 镜像，v1.6.0 也可使用 GPU-Z 导出的 VBIOS 文件；输入需符合本补丁的 30HX TU116 布局（0x4E000–0x4FE00 B 的运行镜像链，缺失的末尾 0xFF 填充会自动补齐为 327,168 B；或 327,168 B Option ROM；或 1,047,040 B 完整 dump），FWSEC 需为 40,432 B 且元数据与显示 EFI 兼容。当前仅 ASUS CMP 30HX `90.16.58.00.21` 经过实机验证；其他 30HX VBIOS 版本属于实验性支持，布局/FWSEC 不匹配时会在写入系统前中止。
 5. **建议先接 Intel 核显/第二显示输出**作为救援显示。
 6. 当前仅验证了单张 ASUS CMP 30HX + 单 DP 输出 + Intel 副屏；DVI 输出和双 30HX 未在本项目完整验证。
 7. U 盘启动模式额外要求一个可被 Windows 识别为 `Removable` 的 U 盘（会被格式化为 FAT32），并关闭 Secure Boot；纯 U 盘模式只写 U 盘，不需要也不应依赖本机系统部署。若本机已安装系统部署，需先“卸载 / 清理”并重启才能真正做到拔盘恢复默认。
 
 > 如果想在 30HX 上使用官方驱动安装，可参考 [dartraiden/NVIDIA-patcher](https://github.com/dartraiden/NVIDIA-patcher)。本项目不包含驱动安装包。
 
-## VBIOS 动态提取说明
+## VBIOS 提取方案（v1.6.0）
 
-- 本项目**不刷写显卡 VBIOS/SPI**，也不写 OTP。
-- 安装时调用 `NvAPI_GPU_GetVbiosImage` 读取当前显卡**正在运行的 VBIOS 镜像**。该接口返回驱动当前使用的镜像；如果卡上已加载过别的 `vbios` 注册表覆盖，读到的就是那个覆盖，而不是 SPI 里的原厂 VBIOS。
-- NVAPI 返回的原厂运行镜像链可能不含 Option ROM 末尾的 0xFF 填充；v1.1.1 会在保留原数据的前提下补齐到 327,168 B（本机原厂 326,656 B 镜像补齐后正好得到已知的 `107fab88…` 原厂 Option ROM 哈希）。
-- 工具用这份镜像做两件事：
-  1. 按仓库内嵌的 30HX 显示补丁（GPL-2.0 来源）重建 327,168 B 的显示覆盖 ROM；
-  2. 从同一镜像提取 40,432 B 的 FWSEC，并替换显示 EFI 模板中的基准 FWSEC。
-- 显示覆盖写入 GPU 类键的 `vbios` 值；显示 EFI 写入 ESP。两者都是可删除的配置，不改变显卡 SPI 内容。
-- 不再内嵌固定的 `display-override.rom`，也不再把 VBIOS 版本号作为门槛。仍保留必要的**结构性安全检查**：PCI ID 必须为 `10DE:2189`、Option ROM 布局/PADCTL 站点数量必须匹配、FWSEC 长度和元数据必须与显示 EFI 兼容。不匹配时在写入系统前停止。
-- 从旧版本（v1.0.1 或更早）升级时，当前运行镜像通常已经是旧显示覆盖。新版本会把它当作基础镜像做幂等重建，并在日志中提示；若希望从一个干净的原厂 VBIOS 开始重建，请先移除现有 `vbios` 覆盖并重启后再运行本工具。
-- 如果新 VBIOS 的 FWSEC 与显示 EFI 的固定元数据不匹配，当前版本无法仅靠字节替换继续使用；会中止并保留备份/日志。
+本项目**不刷写显卡 VBIOS/SPI**，也不写 OTP。VBIOS 只作为构建显示覆盖和显示 EFI 的输入，不会写回显卡。
+
+主界面“VBIOS 提取方案”提供两种来源：
+
+1. **自动读取（NVAPI 当前运行镜像）**（默认）：安装或构建 U 盘时调用 `NvAPI_GPU_GetVbiosImage`，读取显卡当前正在运行的 VBIOS 镜像。该接口返回驱动当前使用的镜像；如果卡上已加载过别的 `vbios` 注册表覆盖，读到的就是覆盖，而不是 SPI 里的原厂 VBIOS。
+2. **使用 GPU-Z 导出的 VBIOS 文件**：运行内置 GPU-Z，由用户在 GPU-Z 中保存 `.rom/.bin`，回到本工具点击“选择 .rom 文件...”，校验通过后用于系统部署或 U 盘构建。
+
+### 用内置 GPU-Z 导出
+
+1. 在主界面“VBIOS 提取方案”点击 **运行内置 GPU-Z 提取...**。程序从内嵌资源把未修改的 GPU-Z 2.69.0 释放到 `%TEMP%\CMP30HX-Unlocker-GPUZ\GPU-Z.exe` 并启动；即使本机尚未执行系统部署也可以用。GPU-Z 可能在该临时目录写入自己的配置文件。
+2. 在 GPU-Z 的显卡下拉框中选择 **NVIDIA CMP 30HX**（不要误选核显或其他 NVIDIA 显卡），等待 VBIOS 信息读取完成。
+3. 点击 GPU-Z 的相机图标/“Save BIOS”保存 `.rom/.bin` 文件，然后关闭 GPU-Z。
+4. 回到本工具，确认已选中“使用 GPU-Z 导出的 VBIOS 文件”，点击 **选择 .rom 文件...**，选择刚保存的文件。校验成功后标签显示“已校验: 文件名 (字节数)”，日志和底部状态栏显示文件校验结果；校验失败不会切换到文件来源。
+5. 按需选择系统模式或 U 盘模式后执行部署。确认对话框会显示“VBIOS 来源：GPU-Z 导出文件”。
+
+> GPU-Z 2.69 没有可用的自动保存 BIOS 命令行：实测 `/save`、`-savebios`、`/savebios`、`-save` 均不生成文件，只有 `-log` 有效。因此本工具不会自动点击 GPU-Z 界面；导出的最后一步需要用户在 GPU-Z 中手动完成。工具也不会自动选择显卡或校验 GPU-Z 界面显示的是哪张卡，请自行确认。
+
+### 文件校验与处理
+
+“选择 .rom 文件...”会调用与部署相同的 `VbiosTools.NormalizeOptionRom`、FWSEC 提取和显示覆盖重建逻辑；验证在切换来源之前完成：
+
+- **长度/布局**：接受 327,168 B 的 30HX Option ROM、1,047,040 B 的完整 dump（两份 327,168 B Option ROM 必须一致），以及 0x4E000–0x4FE00 B 的运行镜像链（末尾缺失的 0xFF 填充自动补齐到 327,168 B）。
+- **PCI ID**：Option ROM 头/PCIR 必须为 NVIDIA `10DE:2189`（CMP 30HX TU116）。
+- **显示补丁结构**：PADCTL 站点总数（25 个）及站点布局需符合校准补丁；支持原厂或已覆盖的镜像，并按幂等方式重建。
+- **FWSEC**：必须能提取 40,432 B 的 `FWSEC_PROD`，且描述符元数据与显示 EFI 的加载常量兼容；通过后生成并校核 327,168 B 显示覆盖。
+- 校验结果日志包含来源文件路径、原始长度/SHA-256、归一化说明、FWSEC 详情和输出覆盖 SHA-256。文件只是输入；仍可随时切回“自动读取（NVAPI）”。
+
+两种来源最终都走相同的构建流程：
+
+1. 把输入归一化为 327,168 B Option ROM；
+2. 按仓库内嵌的 30HX 显示补丁（GPL-2.0 来源）重建 327,168 B 显示覆盖 ROM；
+3. 从同一镜像提取 40,432 B FWSEC，替换显示 EFI 模板中的基准 FWSEC。
+
+显示覆盖在显示输出开启时写入 GPU 类键的 `vbios` 值，显示 EFI 写入 ESP；U 盘模式只把生成结果写入 U 盘。两者都是可删除/可重写的配置，不改变显卡 SPI 内容。FWSEC 元数据不匹配时会中止并保留备份/日志；其他 30HX VBIOS 版本属于实验性支持。
+
+### 运行镜像与文件来源的语义
+
+- NVAPI 返回和 GPU-Z 保存的都是“当前运行的 VBIOS 镜像”，不是对 SPI 的读取。如果卡上已有显示覆盖，二者得到的通常都是覆盖镜像；工具会幂等重建。若希望从原厂镜像重新开始，请先移除现有 `vbios` 覆盖并重启。
+- 文件来源只改变 VBIOS 输入，不改变 FWSEC 校验、显示覆盖算法、生成 EFI 资产、部署链或 U 盘布局；默认 NVAPI 行为保持不变。
+- 仍要求已安装可用驱动以识别 CMP 30HX 和部署/构建；只是文件来源构建不再调用 `NvAPI_GPU_GetVbiosImage` 来读取 VBIOS。Secure Boot 仍需关闭。
+- 文件来源的构建产物：系统部署备份用 `vbios-gpuz-image.bin`（NVAPI 仍为 `vbios-nvapi-image.bin`），`config.ini` 写 `vbios_source=gpuz-file` 和 `vbios_source_file=<路径>`；U 盘 `rescue-build-info.txt` 写 `source=gpuz-file`、`source file=<路径>` 与 `source image bytes=... sha256=...`。
+
+高级命令行（管理员）：
+
+```powershell
+CMP30HX-Unlocker-AllInOne.exe --install-silent --vbios-file C:\path\cmp30hx-vbios.rom
+CMP30HX-Unlocker-AllInOne.exe --install-silent --vbios-file=C:\path\cmp30hx-vbios.rom
+CMP30HX-Unlocker-AllInOne.exe --usb-build-silent E --vbios-file C:\path\cmp30hx-vbios.rom
+```
+
+`--install-silent` 和 `--usb-build-silent` 都接受 `--vbios-file <路径>` 或 `--vbios-file=<路径>`；未提供时使用默认 NVAPI 来源。U 盘静默构建的盘符和功能参数写法不变，选项顺序可调。GUI 文件选择器过滤 `.rom` 和 `.bin`；CLI 可按路径传入相同布局的其他文件名，但仍需通过相同的长度、PCI ID、PADCTL 和 FWSEC 校验。GUI 文件来源仅以管理员身份运行时可用；所有写入仍需通过开核/显示接口安全确认。
 
 ## 快速开始
 
 1. 从 [GitHub Releases](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/releases) 下载 `CMP30HX-Unlocker-AllInOne.exe`。
 2. 右键 → 以管理员身份运行。
 3. 在“部署方式”选择“安装到本机系统”或“U 盘启动（只写 U 盘，不改本机系统）”；按需保留/取消勾选 PCIe Gen3、8 GiB ReBAR、24 SM、视频编解码和显示输出（五项默认全开）。关闭显示输出将无法在 30HX 上显示画面，需使用核显或第二显卡；纯 U 盘模式不会在 Windows 内启用显示/Gen3。
-4. 系统模式点击“一键解锁并安装 / 重新部署”，U 盘模式点击“一键写入 U 盘启动”。勾选了开核或显示输出时会先弹出对应的检测/安全警告确认框（默认“否”）；确认后系统模式写入 ESP/注册表/任务，U 盘模式只格式化并写入 U 盘；完成后系统模式重启生效。
-5. 系统模式重启后可再次打开软件核对状态，或点击“打开 GPU-Z”人工检查 24 SM / 视频功能；U 盘模式在主板启动菜单选择该 U 盘启动，纯 U 盘启动的 Windows 内显示/Gen3 预期不生效，22/24 SM 和 BAR1 可用 CUDA/`nvidia-smi` 核对。
+4. 在“VBIOS 提取方案”选择默认的 **自动读取（NVAPI 当前运行镜像）**，或点击“运行内置 GPU-Z 提取...”导出 BIOS，再选择“使用 GPU-Z 导出的 VBIOS 文件”并点击“选择 .rom 文件...”完成校验。使用 GPU-Z 时需自行在 GPU-Z 中选择 CMP 30HX 并手动保存；详见下文。
+5. 系统模式点击“一键解锁并安装 / 重新部署”，U 盘模式点击“一键写入 U 盘启动”。勾选了开核或显示输出时会先弹出对应的检测/安全警告确认框（默认“否”）；确认后系统模式写入 ESP/注册表/任务，U 盘模式只格式化并写入 U 盘；完成后系统模式重启生效。
+6. 系统模式重启后可再次打开软件核对状态，或点击“打开 GPU-Z”人工检查 24 SM / 视频功能；U 盘模式在主板启动菜单选择该 U 盘启动，纯 U 盘启动的 Windows 内显示/Gen3 预期不生效，22/24 SM 和 BAR1 可用 CUDA/`nvidia-smi` 核对。
 
 ## U 盘启动模式（v1.5.0；原 U 盘救援盘）
 
 主界面“部署方式”选择 **U 盘启动（只写 U 盘，不改本机系统）** 后，主按钮变为“一键写入 U 盘启动”。插入可移动 U 盘并点击主按钮（或点击“U 盘救援”快捷按钮），选择 U 盘、确认格式化，然后通过开核/显示接口安全确认即可制作。制作会**只写入 U 盘**：
 
+v1.6.0 起 U 盘构建同样支持两种 VBIOS 来源：可在“VBIOS 提取方案”选择已校验的 GPU-Z 导出文件，确认框会显示该来源；不选择时仍使用默认 NVAPI。显示 EFI、显示覆盖和 FWSEC 的校验/重建逻辑与系统部署相同；U 盘仍是零系统改动，只把重建结果和工具副本写入 U 盘。
+
+![U 盘模式下的“VBIOS 提取方案”：使用已校验的 GPU-Z 导出文件（v1.6.0 界面，本机已有系统部署的红色警告仍显示）](docs/images/usb-gpuz.png)
+
 - 不写内部 ESP，不修改 GPU 注册表 profile/`vbios`，不注册计划任务，不新增/删除固件启动项，不修改 BootOrder/BootNext；
 - 不创建 `C:\ProgramData\CMP30HX-Unlocker`，也不写本机 `install.log`；构建日志和安全提示只写入 U 盘 `Tools\usb-build.log`；
-- 制作前会先在系统临时目录完成 VBIOS/FWSEC 读取、显示 EFI 重建和暂存链校验，临时目录随后删除；如果失败发生在格式化前，不会触碰 U 盘。
+- 制作前会先在系统临时目录完成 VBIOS/FWSEC 读取（NVAPI 或选中的文件）、显示 EFI 重建和暂存链校验，临时目录随后删除；如果失败发生在格式化前，不会触碰 U 盘。
 
 启动链：
 
@@ -339,6 +406,7 @@ U 盘根目录大致内容：
 ```powershell
 CMP30HX-Unlocker-AllInOne.exe --usb-build-silent E
 CMP30HX-Unlocker-AllInOne.exe --usb-build-silent E gen3=1,rebar=1,sm=0,media=1,display=0
+CMP30HX-Unlocker-AllInOne.exe --usb-build-silent E --vbios-file C:\path\cmp30hx-vbios.rom
 ```
 
 `--usb-build-silent` 只接受可移动 U 盘盘符，**无交互确认**，会格式化 U 盘；开核检测结果和两条安全警告写入 U 盘 `Tools\usb-build.log`，请仅在已确认风险后使用。若静默构建在格式化前失败，命令行额外在 `%TEMP%\CMP30HX-usb-build-error.txt` 追加一条错误诊断（临时目录文件，不写安装目录）；GUI 构建失败只在界面日志/对话框显示。
@@ -448,8 +516,8 @@ ESP 上会写入/更新：
 - 正常引导任务日志：`C:\ProgramData\CMP30HX-Unlocker\boot-task.log`，应包含 `ARM old Bootxxxx (guard=true)`。
 - 显示 EFI 日志：ESP 上 `\EFI\40HX\LOGS\L*.LOG`，应包含 `HANDOFF_READY`、`CMPUNLOCKER-FEATURES: tpc=... media=... display=...` 和 `FUSE_FEATURES ...`；`sms=24` 表示 24 SM 已启用，关闭 24 SM 时为 `sms=22`；显示关闭时不应出现 `FUSE_DISPLAY_V2 READY`。
 - 旧 EFI 日志：ESP 根目录 `loader.log`，应包含 `CMP30HX-GEN3: SUCCESS`、`TPC-UNLOCK`、`MEDIA-TEST` 等记录。
-- `config.ini` 记录 `vbios_source=nvapi`、基础镜像和生成覆盖的 SHA-256，以及 `gen3/rebar/sm/media/display` 五项开关。
-- 每次安装的备份目录中包括 `vbios-nvapi-image.bin`、`vbios-option-rom.bin`、`display-override-built.rom`、`fwsec-prod.bin`、`display-efi-original.efi`、`display-efi-patched.efi` 和 `vbios-build-info.txt`。
+- `config.ini` 记录 VBIOS 来源（`vbios_source=nvapi` 或 `vbios_source=gpuz-file`；文件来源另有 `vbios_source_file=...`）、基础镜像和生成覆盖的 SHA-256，以及 `gen3/rebar/sm/media/display` 五项开关。
+- 每次安装的备份目录中包括 VBIOS 原始镜像（NVAPI 来源为 `vbios-nvapi-image.bin`，GPU-Z 文件来源为 `vbios-gpuz-image.bin`）、`vbios-option-rom.bin`、`display-override-built.rom`、`fwsec-prod.bin`、`display-efi-original.efi`、`display-efi-patched.efi` 和 `vbios-build-info.txt`；`vbios-build-info.txt` 记录 `source=` 及文件来源路径。
 - 诊断命令（管理员）：
 
 ```powershell
@@ -467,7 +535,7 @@ C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe --vbios-selftest C:\Temp\cm
 自检报告写入指定目录的 `vbios-selftest.txt`。也可以追加一个 VBIOS 文件路径作为第三个参数进行离线自检。
 
 - U 盘启动盘/救援盘制作日志：只写入 U 盘 `Tools\usb-build.log`（v1.5.0 起不再写本机 `install.log`）；安全提示与开核检测同样在 U 盘日志中。
-- 制作完成后，U 盘上的 `Tools\rescue-build-info.txt` 记录本次 VBIOS、FWSEC、显示 EFI 和生成选项；`USB_RESCUE_README.txt` 为使用说明。可在管理员命令行核对 U 盘 BCD：
+- 制作完成后，U 盘上的 `Tools\rescue-build-info.txt` 记录本次 VBIOS 来源（`source=nvapi` 或 `source=gpuz-file`，文件来源含路径）、FWSEC、显示 EFI 和生成选项；`USB_RESCUE_README.txt` 为使用说明。可在管理员命令行核对 U 盘 BCD：
 
 ```powershell
 bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
@@ -475,7 +543,7 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 
 ## 卸载 / 备份
 
-软件内“卸载 / 清理”按钮在当前版本（v1.5.0）中会**清除本项目的安装目录和全部系统改动**，包括：
+软件内“卸载 / 清理”按钮在当前版本（v1.6.0）中会**清除本项目的安装目录和全部系统改动**，包括：
 
 - `C:\ProgramData\CMP30HX-Unlocker\` 整个安装目录：主程序、`Gen3Set.exe`、`GPU-Z.exe`、`config.ini`、日志、工具、许可证、每次安装的备份，以及 `conflict-backup\`；
 - 本项目计划任务 `CMP30HX-ChainBootNext`、`CMP30HX-Gen3Speed`，以及旧版集成组件任务 `CMP30HX-DisplayBootNext`、`CMP30HX-PCIe-Speed`（按“清除”处理，不恢复）；
@@ -509,8 +577,11 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 - Secure Boot 必须关闭；本版本没有内置 Secure Boot 自签名助手。
 - 不再限制 VBIOS 版本号，但显示补丁针对 30HX TU116 Option ROM 布局；目前仅 `90.16.58.00.21` 经实机验证。其他版本/板型可能因 PADCTL/表偏移/FWSEC 元数据不匹配而中止。
 - 原厂 NVAPI 运行镜像链长度可能短于 327,168 B（本机为 326,656 B）；v1.1.1 会自动补齐末尾 0xFF 填充，但仍要求镜像至少覆盖补丁和校验块（≥0x4E000 B）。
-- 驱动必须提供 `NvAPI_GPU_GetVbiosImage`；驱动版本限制已移除，但缺少该接口的旧驱动无法自动提取 VBIOS。
+- 默认 NVAPI 来源要求驱动提供 `NvAPI_GPU_GetVbiosImage`；缺少该接口的旧驱动无法自动读取 VBIOS，可改用 GPU-Z 文件来源。文件来源仍需要可用驱动来识别显卡和完成其他部署步骤。
 - 自动读取的是“正在运行”的 VBIOS 镜像；若卡上已有覆盖，读到的是覆盖而不是原厂 SPI 镜像。
+- GPU-Z 2.69 没有可用的自动保存 BIOS 命令行，v1.6.0 只能启动 GPU-Z 并由用户手动点击 Save BIOS；工具不会自动点击界面、自动选择显卡，也不会验证保存的文件确实来自 CMP 30HX（仅校验文件内容结构）。校验失败不会切换来源，但结构合法的其他卡镜像可能在后续元数据检查中被拒绝。
+- “运行内置 GPU-Z 提取...”把内嵌 GPU-Z 释放到 `%TEMP%\CMP30HX-Unlocker-GPUZ\`，不会自动删除该目录；GPU-Z 自身可能在该目录写入设置文件。若临时目录受权限/安全策略限制而无法创建或写入，启动会报错；请以管理员身份运行并检查 `%TEMP%`。
+- GPU-Z 导出的文件与 NVAPI 一样是当前运行镜像；本版没有实现从 SPI 读取原厂 VBIOS，也没有自动保存/自动刷写功能。GPU-Z 的界面、许可条款和其自身行为不受本项目控制。
 - DVI 输出、双 30HX、其他主板/BIOS 组合未完整验证。
 - `nvidia-smi` 在部分驱动/本卡上对 PCIe 当前代显示不准确；请以 RM 状态/日志和 EFI 日志为准。
 - 显示 EFI 的 FWSEC 元数据/长度不兼容时无法自动重建为可用的新 FWSEC 映像。
@@ -527,7 +598,8 @@ bcdedit /store X:\EFI\Microsoft\Boot\BCD /enum
 - 卸载自删除依赖一个离线的 PowerShell 辅助进程在程序退出后删除安装目录；如果辅助进程无法启动，程序会报错并避免继续自删除；如果进程已启动但随后因安全软件/组策略无法完成删除，安装目录可能残留。
 - v1.4.1 的开核前检测是只读软件检查：优先读取 CUDA 报告的当前 SM 数，并辅以最近 EFI 日志中的 `sms=`/`tpc=`/`TPC-UNLOCK` 记录；它**不是**对芯片物理熔丝的直接测量，也无法在所有情况下证明“该卡从未有屏蔽核心”。日志不可读、从未运行过本工具或已被其他工具开核时，检测结论会明确标注不确定性。
 - 开核损毁警告和接口清洁警告是**咨询性安全提示**，不能替代供电/散热检查、断电清洁和硬件自检；本版没有进行真实的硬件损坏试验。命令行 `--install-silent` 只把检测和警告写入日志，不弹出交互确认，使用者必须自行确认风险。
-- 本机测试期间，4K160 显示输出在部分**热重启**后曾出现短暂画面异常，冷启动和最终全开状态正常；该问题未纳入 v1.4.1/v1.5.0 的修复范围。若遇到显示异常，请先完全关机断电并检查接口后再开机，必要时使用核显或第二显卡。
+- 本机测试期间，4K160 显示输出在部分**热重启**后曾出现短暂画面异常，冷启动和最终全开状态正常；该问题未纳入 v1.4.1/v1.5.0/v1.6.0 的修复范围。若遇到显示异常，请先完全关机断电并检查接口后再开机，必要时使用核显或第二显卡。
+- v1.6.0 的 GPU-Z 文件来源系统部署和 VHD U 盘构建已验证，但测试时实体 U 盘已拔除，未重新进行实体 U 盘构建/启动验证；此前 v1.5.0 的实体 16 GB U 盘启动验证仍然有效。文件来源 U 盘的实体启动仍受 v1.5.0 相同限制（纯 U 盘只保持 24 SM/8 GiB ReBAR，显示与 Gen3 需系统部署）。
 - 卸载时 `bcdedit` 清理只匹配描述中含 `CMP30HX` 的项目条目；如果固件/其他工具自行创建了不同名称的条目或重新枚举 U 盘启动项，本工具不会删除它们。U 盘插入时固件可能自动生成一个 `UEFI: Generic STORAGE DEVICE ...` 启动项，不属于本项目写入。
 
 ## 从源码构建
@@ -540,14 +612,14 @@ cd CMP30HX-AllInOne-Unlocker
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-构建输出为 x64 单文件：`dist\CMP30HX-Unlocker-AllInOne.exe`。构建脚本会把 `assets\` 打包成 `CMP30HX.assets.zip` 并嵌入 exe；固定的 `display-override.rom` 已移除，显示覆盖在安装时或 U 盘构建时由当前显卡的 VBIOS 生成。v1.4.0 的带功能开关显示 EFI 由 `third_party/cmp30hx-display-unlock/efi/` 中的两个源码补丁重建；v1.5.0 的 U 盘模式不新增二进制资产，只是把 U 盘显示 EFI 写到独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI`（`AppPaths.UsbDisplayEfiPath`），并新增 `--usb-build-silent`。重建步骤、Rust 版本和功能开关协议见 [docs/BUILDING.md](docs/BUILDING.md) 与 [显示 EFI 构建说明](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/blob/main/third_party/cmp30hx-display-unlock/efi/README.md)。
+构建输出为 x64 单文件：`dist\CMP30HX-Unlocker-AllInOne.exe`。构建脚本会把 `assets\` 打包成 `CMP30HX.assets.zip` 并嵌入 exe；固定的 `display-override.rom` 已移除，显示覆盖在安装时或 U 盘构建时由当前显卡的 VBIOS（NVAPI 或选中的 GPU-Z 导出文件）生成。v1.4.0 的带功能开关显示 EFI 由 `third_party/cmp30hx-display-unlock/efi/` 中的两个源码补丁重建；v1.5.0 的 U 盘模式不新增二进制资产，只是把 U 盘显示 EFI 写到独占路径 `\EFI\CMP30HX-USB\BOOTX64.EFI`（`AppPaths.UsbDisplayEfiPath`），并新增 `--usb-build-silent`。v1.6.0 也不新增二进制资产：`src/GpuZTool.cs` 从已内嵌的 `assets/tools/GPU-Z.exe` 释放到临时目录，`src/VbiosSource.cs` 统一 NVAPI/文件输入；新增 `--vbios-file`。重建步骤、Rust 版本和功能开关协议见 [docs/BUILDING.md](docs/BUILDING.md) 与 [显示 EFI 构建说明](https://github.com/ioifly/CMP30HX-AllInOne-Unlocker/blob/main/third_party/cmp30hx-display-unlock/efi/README.md)。
 
 详细构建说明见 [docs/BUILDING.md](docs/BUILDING.md)。
 
 ## 仓库结构
 
 ```text
-src/                         C# WinForms 源码（含 NvApi.cs / SmCheck.cs / SafetyWarnings.cs / VbiosTools.cs / UsbRescue.cs / UsbRescueDialog.cs / ConflictScanner.cs / ConflictCleaner.cs / ConflictDialog.cs）
+src/                         C# WinForms 源码（含 NvApi.cs / VbiosSource.cs / GpuZTool.cs / SmCheck.cs / SafetyWarnings.cs / VbiosTools.cs / UsbRescue.cs / UsbRescueDialog.cs / ConflictScanner.cs / ConflictCleaner.cs / ConflictDialog.cs）
 assets/old/                  旧版 CMP30HX Unlocker 的 EFI/固件载荷
 assets/display/              带运行时功能开关的显示 EFI（内嵌基准 FWSEC，运行时按当前 VBIOS 替换）
 assets/tools/                Gen3Set.exe、GPU-Z.exe
@@ -615,8 +687,11 @@ v1.4.1 adds **pre-unlock safety checks and hardware warnings** without changing 
 
 v1.5.0 adds a **USB boot deployment mode** to the one-click deployment flow. The GUI now has a deployment-mode choice: install to the local system, or `U盘启动` (write the USB only, do not modify the system). USB mode formats a selected removable drive as FAT32 and writes the legacy/display EFI chain, the current-VBIOS-rebuilt display EFI, the feature file and a `bcdboot /s` Windows Boot Manager/BCD. It does **not** write the internal ESP, GPU registry profile/`vbios`, scheduled tasks, firmware `BootOrder`/`BootNext`, or `C:\ProgramData\CMP30HX-Unlocker`; build logs and safety warnings go to `Tools\usb-build.log` on the USB. The USB display EFI uses the exclusive path `\EFI\CMP30HX-USB\BOOTX64.EFI`, while the internal deployment keeps `\EFI\30HX\BOOTX64.EFI`, because the legacy EFI's `chain-target.txt` pin scans every volume and an inserted USB would otherwise hijack the internal boot chain. Verified on a physical 16 GB USB drive: the build leaves the system snapshot unchanged; pure USB boot enters Windows with 24 SMs and 8 GiB BAR1 while display output remains `Disabled/No` and Gen3 does not become active (both require the Windows profile/tasks); a normal reboot without selecting the USB returns to the stock 22 SMs, 64 MiB BAR1 and display-off state; and with a final all-on system deployment plus the USB inserted, the internal ESP chain still runs (USB logs unchanged, active BCD Q:, 24 SMs, display enabled, 8 GiB BAR1, Gen3 x16). The uninstaller now also removes the firmware BCD application entries via `bcdedit`, so a `CMP30HX Unlock` entry is not restored after reboot. `--usb-build-silent <drive> [gen3=1,rebar=1,sm=1,media=1,display=1]` is available for scripted USB builds. No EFI, VBIOS or firmware assets changed. The previously observed transient post-warm-reboot 4K160 display anomaly remains outside this release's scope.
 
+v1.6.0 adds **built-in GPU-Z VBIOS export as an alternative VBIOS source**. The default remains the running image read through NVAPI. The new `VBIOS 提取方案` group can instead launch the embedded, unmodified GPU-Z 2.69.0 (extracted on demand to `%TEMP%\CMP30HX-Unlocker-GPUZ\GPU-Z.exe`, even when no system deployment exists) and use a `.rom/.bin` file the user saves manually in GPU-Z. GPU-Z 2.69 has no working automatic BIOS-save command line (`/save`, `-savebios`, `/savebios` and `-save` produced no file; only `-log` worked), so the tool does not automate the GPU-Z UI. The selected file is validated before switching sources: 327,168 B Option ROM, 1,047,040 B full dump, or a 0x4E000–0x4FE00 B running-image chain with trailing 0xFF padding; vendor/device `10DE:2189`; all 25 PADCTL sites and layout; and extractable 40,432 B FWSEC with display-EFI-compatible metadata. System installation and USB builds both consume the same `VbiosSource` abstraction and rebuild the display override/FWSEC display EFI through the unchanged pipeline. `--vbios-file <path>` (or `--vbios-file=<path>`) was added to both `--install-silent` and `--usb-build-silent`. Source-specific records: `vbios-gpuz-image.bin` in install backups, `vbios_source=gpuz-file` / `vbios_source_file=...` in `config.ini`, and `source=gpuz-file` in the USB `rescue-build-info.txt`. No new binary assets, EFI/VBIOS firmware payloads or boot-flow changes were introduced. On the test machine both the 327,168 B Option ROM and the 1,047,040 B full dump passed validation and produced the same display override (`585ecb87...`); a system deployment from the file source and a USB build on a temporary VHD both passed. The physical USB was absent for this release, so no fresh physical USB build/boot was performed; the v1.5.0 physical USB results remain valid. The final installed state was restored to the default NVAPI source with v1.6.0 all-on and re-verified after reboot (24 SMs, display enabled, 8 GiB BAR1, Gen3 x16).
+
 ## Changelog
 
+- **v1.6.0** — added built-in GPU-Z VBIOS export as an optional source alongside the default NVAPI running image; added the `VBIOS 提取方案` GUI group, on-demand GPU-Z extraction to `%TEMP%`, `.rom/.bin` file validation (length/layout, `10DE:2189`, PADCTL, FWSEC) and source selection for both system install and USB builds; added `--vbios-file` for the two silent modes; recorded `vbios_source=gpuz-file`/`vbios_source_file` and `vbios-gpuz-image.bin`, and `source=gpuz-file` in USB build info. GPU-Z 2.69 has no usable automatic save command, so the final export is a manual GPU-Z Save BIOS step. Verified both input formats, system deployment from a file source, a temporary-VHD USB build from a file source, and a final reboot with v1.6.0 all-on/default NVAPI. No physical USB was present for a new physical build/boot; no EFI/VBIOS firmware assets changed.
 - **v1.5.0** — added the USB boot deployment mode to one-click deployment (USB-only writes with no internal ESP/registry/tasks/firmware-entry/ProgramData changes; logs only on the USB), moved the USB display EFI to the exclusive `\EFI\CMP30HX-USB\BOOTX64.EFI` path to stop USB insertion from hijacking the internal boot chain, added `--usb-build-silent`, and added `bcdedit`-based cleanup of project firmware BCD entries to uninstall. A physical 16 GB USB test verified zero system changes, pure USB boot (24 SM / 8 GiB BAR1; display/Gen3 need the system profile and do not work in pure USB mode), a normal reboot back to stock defaults, and coexistence with an all-on internal deployment. No EFI/VBIOS/firmware assets changed. The warm-reboot 4K160 display anomaly remains unresolved and outside this release.
 - **v1.4.1** — added pre-unlock masked-core detection (CUDA current SM count + EFI/loader log TPC masks), a GPU damage-risk warning, and a mandatory DP/DVI connector cleaning warning about conductive debris shorting pins and burning the GPU/monitor. Both confirmations default to No, run before GUI install and USB rescue writes, and are logged; silent installs log but do not prompt. No EFI/VBIOS/firmware assets or boot tasks changed. Verified on the real 30HX: 24 SM / `GPC0 mask=0x1`, six detection text branches, UI captures, final cold boot with all features on (24 SM, 8 GiB BAR1, Gen3 x16, 4K160) and no temporary tasks. No hardware-damage experiment was performed; detection is advisory software inspection, not a physical fuse read. The observed warm-reboot 4K160 display anomaly remains outside this release's scope.
 - **v1.4.0** — made 24 SM (TPC), NVDEC/NVENC and DP/DVI display output independently optional. Rebuilt the display EFI with runtime feature switches read from `\EFI\30HX\FEATURES.CFG`, synchronized with the legacy TPC/media markers; display-off skips the display stage and omits the display VBIOS/display-only RM profile while retaining CPU-RM/GSP-off and Gen3 settings. UI checkboxes now load the deployed selection; USB rescue stages include the feature file. Verified on the real 30HX with reboot tests for SM/video-off, display-off and all-on modes; final EFI/configuration is all-on. No physical USB boot or media-playback test.

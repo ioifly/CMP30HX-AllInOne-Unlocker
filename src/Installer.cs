@@ -17,6 +17,9 @@ namespace Cmp30HxAllInOne
         public bool Sm = true;
         public bool Media = true;
         public bool Display = true;
+        // Empty = read the currently running VBIOS through NVAPI.
+        // Non-empty = use a VBIOS image exported by GPU-Z (or another tool).
+        public string VbiosFilePath = "";
     }
 
     internal static class Installer
@@ -124,20 +127,16 @@ namespace Cmp30HxAllInOne
             if (!File.Exists(displayEfi)) throw new FileNotFoundException("Embedded display EFI missing");
             AppendLog(log, "内嵌资源: old EFI=" + new FileInfo(oldEfi).Length + " B, display EFI=" + new FileInfo(displayEfi).Length + " B");
 
-            // Extract the VBIOS the driver is running now, rebuild the display
-            // override from that image, and replace the FWSEC inside the display
-            // EFI with the FWSEC extracted from the same VBIOS.
-            NvVbiosImage nv = NvApiVbios.Read();
-            if (!nv.Success)
-                throw new InvalidOperationException("无法从当前显卡提取 VBIOS（需要驱动提供 NvAPI_GPU_GetVbiosImage）：" + nv.Error);
-            if (nv.Truncated)
-                throw new InvalidOperationException("NVAPI 返回的 VBIOS 镜像可能被截断，已中止部署。");
-            string rawHash = VbiosTools.Sha256Hex(nv.Image);
-            AppendLog(log, "VBIOS 提取: NVAPI running image=" + nv.Image.Length + " B, sha256=" + rawHash +
-                            ", device=10DE:2189, bus=" + nv.BusId);
+            // Use the running VBIOS through NVAPI by default, or the .rom file
+            // exported by the built-in GPU-Z when opt.VbiosFilePath is set.
+            // Both paths rebuild the display override and replace the FWSEC
+            // inside the display EFI using the same VbiosTools validation.
+            VbiosSourceImage vbiosSource = VbiosSource.Load(opt);
+            byte[] rawImage = vbiosSource.RawImage;
+            AppendLog(log, "VBIOS 来源: " + vbiosSource.Description);
 
             string normalizeDetail;
-            byte[] baseOptionRom = VbiosTools.NormalizeOptionRom(nv.Image, out normalizeDetail);
+            byte[] baseOptionRom = VbiosTools.NormalizeOptionRom(rawImage, out normalizeDetail);
             AppendLog(log, "VBIOS 镜像: " + normalizeDetail);
 
             FwsecInfo fwsec = VbiosTools.ExtractFwsec(baseOptionRom);
@@ -148,7 +147,7 @@ namespace Cmp30HxAllInOne
             VbiosBuildInfo build = VbiosTools.BuildDisplayOverride(baseOptionRom);
             AppendLog(log, "显示覆盖重建: " + build.Details);
             if (build.AlreadyPatched)
-                AppendLog(log, "提示：NVAPI 提取到的镜像已包含当前显示覆盖；将按幂等方式重建。");
+                AppendLog(log, "提示：所选 VBIOS 镜像已包含当前显示覆盖；将按幂等方式重建。");
 
             byte[] displayEfiOriginal = File.ReadAllBytes(displayEfi);
             string efiPatchDetail;
@@ -180,7 +179,7 @@ namespace Cmp30HxAllInOne
 
             string backup = BackupConfiguration(st, espRoot, log);
             AppendLog(log, "备份目录: " + backup);
-            SaveVbiosBuildArtifacts(backup, nv.Image, baseOptionRom, build, fwsec,
+            SaveVbiosBuildArtifacts(backup, vbiosSource, baseOptionRom, build, fwsec,
                 displayEfiOriginal, displayEfiPatched, log);
 
             string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
@@ -423,26 +422,31 @@ namespace Cmp30HxAllInOne
                           "media=" + (opt.Media ? 1 : 0) + "\r\n" +
                           "old_slot=" + oldSlot.ToString("X4") + "\r\n" +
                           "old_slot_created=" + (created ? 1 : 0) + "\r\n" +
-                          "vbios_source=nvapi\r\n" +
+                          "vbios_source=" + (string.IsNullOrEmpty(opt.VbiosFilePath) ? "nvapi" : "gpuz-file") + "\r\n" +
+                          (string.IsNullOrEmpty(opt.VbiosFilePath) ? "" : "vbios_source_file=" + opt.VbiosFilePath.Replace("\r", "").Replace("\n", "") + "\r\n") +
                           "vbios_base_sha256=" + vbiosBaseSha256 + "\r\n" +
                           "vbios_override_sha256=" + vbiosOverrideSha256 + "\r\n" +
                           "install_time=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n";
             WriteText(AppPaths.ConfigFile, text);
         }
 
-        private static void SaveVbiosBuildArtifacts(string backup, byte[] rawImage, byte[] baseOptionRom,
+        private static void SaveVbiosBuildArtifacts(string backup, VbiosSourceImage source, byte[] baseOptionRom,
             VbiosBuildInfo build, FwsecInfo fwsec, byte[] displayEfiOriginal, byte[] displayEfiPatched, Action<string> log)
         {
             try
             {
-                File.WriteAllBytes(Path.Combine(backup, "vbios-nvapi-image.bin"), rawImage);
+                byte[] rawImage = source.RawImage;
+                string rawName = source.Source == "gpuz-file" ? "vbios-gpuz-image.bin" : "vbios-nvapi-image.bin";
+                File.WriteAllBytes(Path.Combine(backup, rawName), rawImage);
                 File.WriteAllBytes(Path.Combine(backup, "vbios-option-rom.bin"), baseOptionRom);
                 File.WriteAllBytes(Path.Combine(backup, "display-override-built.rom"), build.Output);
                 File.WriteAllBytes(Path.Combine(backup, "fwsec-prod.bin"), fwsec.Prod);
                 File.WriteAllBytes(Path.Combine(backup, "display-efi-original.efi"), displayEfiOriginal);
                 File.WriteAllBytes(Path.Combine(backup, "display-efi-patched.efi"), displayEfiPatched);
                 string info = "CMP30HX All-in-One " + AppPaths.AppVersion + "\r\n" +
-                              "NVAPI image: " + rawImage.Length + " B, sha256=" + VbiosTools.Sha256Hex(rawImage) + "\r\n" +
+                              "source=" + source.Source + "\r\n" +
+                              (string.IsNullOrEmpty(source.FilePath) ? "" : "source file=" + source.FilePath + "\r\n") +
+                              "source image: " + rawImage.Length + " B, sha256=" + VbiosTools.Sha256Hex(rawImage) + "\r\n" +
                               "base option ROM: " + baseOptionRom.Length + " B, sha256=" + VbiosTools.Sha256Hex(baseOptionRom) + "\r\n" +
                               build.Details + "\r\n" +
                               fwsec.Details + "\r\n" +

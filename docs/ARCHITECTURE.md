@@ -54,13 +54,13 @@ The display EFI prints `CMPUNLOCKER-FEATURES: POLICY ...`, `CMPUNLOCKER-FEATURES
 - Uses the NVIDIA RM escape interface (`\\.\NvAdminDevice`) to request PCIe Gen3 after the driver is ready.
 - Verified via `LastTaskResult=0` and RM status in tests.
 
-## Installer sequence (v1.1.1 base; v1.4.0 adds feature switches; v1.4.1 adds safety prechecks)
+## Installer sequence (v1.1.1 base; v1.4.0 adds feature switches; v1.4.1 adds safety prechecks; v1.6.0 adds VBIOS source selection)
 
 In v1.4.1 the GUI performs two safety confirmations before calling `Installer.Install` (see "Pre-unlock safety checks" below); the silent CLI path skips the dialogs but still logs the detection and warnings. The numbered deployment sequence itself is unchanged:
 
 1. Validate admin rights, CMP 30HX (`10DE:2189`) display class key, Secure Boot off, and the display driver.
 2. Extract embedded assets (legacy EFI/payloads, display EFI template, tools, licenses) to a staging directory.
-3. Read the **currently running VBIOS** with `NvAPI_GPU_GetVbiosImage` (via `System32\nvapi64.dll`; see `src/NvApi.cs`).
+3. Resolve the VBIOS input through `VbiosSource.Load(opt)` (`src/VbiosSource.cs`): with an empty `opt.VbiosFilePath`, read the **currently running VBIOS** with `NvAPI_GPU_GetVbiosImage` (via `System32\nvapi64.dll`; see `src/NvApi.cs`); with a file path, read that GPU-Z-exported `.rom/.bin` and record it as `gpuz-file`. Both paths then use the same normalization/validation pipeline.
 4. Normalize the VBIOS image to the 327,168-byte Option ROM layout. A NVAPI running-image chain can be shorter than the full Option ROM (real stock images are 326,656 B); the installer pads the missing trailing bytes with 0xFF. A 1,047,040-byte full dump is also accepted via extraction at 0x28600. Validate PCI ID `10DE:2189`.
 5. Extract the 40,432-byte FWSEC from that Option ROM (for the table/code+data layout) and check its metadata against the display-EFI loader constants.
 6. Rebuild the 327,168-byte display override from the same Option ROM using the C# port of the display project's patch set.
@@ -69,7 +69,7 @@ In v1.4.1 the GUI performs two safety confirmations before calling `Installer.In
 9. Save the generated VBIOS/FWSEC/EFI artifacts to the backup folder.
 10. Copy the app, tools and licenses into `C:\ProgramData\CMP30HX-Unlocker\`.
 11. Write the patched display EFI, feature file and markers to ESP. Write the generated display override and full display/RM profile only when `DISPLAY=1`; when `DISPLAY=0`, remove `vbios` and the display-only RM keys while keeping the CPU-RM/GSP-off and Gen3 settings.
-12. Install/refresh the SYSTEM tasks, write `config.ini` (including all five feature switches), set one-shot `BootNext` to the legacy unlock entry, and remove staging.
+12. Install/refresh the SYSTEM tasks, write `config.ini` (including all five feature switches and `vbios_source`; file source also writes `vbios_source_file`), set one-shot `BootNext` to the legacy unlock entry, and remove staging.
 
 The installer does not install or modify a driver, does not flash the VBIOS/SPI, and does not write OTP/fuses.
 
@@ -90,7 +90,7 @@ Since v1.5.0 the main deployment-mode selector has `U盘启动` (write the USB o
 
 1. Validate that the process is elevated and the target is a removable volume with a drive letter (except for the internal test-only non-removable override).
 2. Build and validate the complete staging tree **before** touching the USB:
-   - read the current VBIOS via `NvAPI_GPU_GetVbiosImage` and normalize it;
+   - obtain the VBIOS through `VbiosSource.Load(opt)` (default NVAPI running image, or the selected GPU-Z-exported file) and normalize it;
    - extract FWSEC and rebuild the display override;
    - patch the display EFI template with that FWSEC;
    - write `\EFI\30HX\FEATURES.CFG` from the current GUI options and synchronize the TPC/media markers;
@@ -125,6 +125,37 @@ The builder writes no UEFI Boot variables (`BootXXXX`, `BootOrder`, `BootNext`),
 - Pure USB boot (no internal deployment) was tested on a physical 16 GB drive. Windows entered with **24 SM** (CUDA) and **8 GiB BAR1**, but display `Disabled/No` and Gen3 `Gen1`/`max Gen2` (Gen3 request `0x56`): display and Gen3 require the Windows VBIOS/RM profile and Gen3 startup task that USB-only mode deliberately does not write. The boot-stage display EFI log still shows the TPC/media/display stages executed.
 - A normal Windows boot with no internal project deployment and without selecting the USB returns to stock (22 SM, 64 MiB BAR1, display off). If an internal deployment exists, USB mode does not remove it; the GUI shows a red warning and unplugging the USB does not restore stock until `卸载 / 清理` is run.
 - `Program.cs` accepts `--usb-build-silent <drive> [gen3=1,rebar=1,sm=1,media=1,display=1]` for scripted builds; it has no interactive safety confirmation and formats the removable drive. The USB builder logs the detection result and warnings to the USB log. `Installer.Uninstall` now also calls `UefiBoot.RemoveProjectEntriesWithBcdEdit()` because raw `BootXXXX` deletion alone can be undone by the firmware from the BCD firmware application object on the next boot.
+
+## VBIOS source abstraction and built-in GPU-Z (v1.6.0)
+
+`src/VbiosSource.cs` is the single entry point for VBIOS inputs:
+
+- `VbiosSourceImage` carries the raw image, source (`nvapi` or `gpuz-file`), display label, optional file path, raw SHA-256, NVAPI bus ID and a human-readable description.
+- `VbiosSource.Load(InstallOptions opt)` returns the NVAPI running image when `opt.VbiosFilePath` is empty (with the v1.1.1 truncation guard); otherwise it reads the selected file as bytes and labels it `GPU-Z 导出文件`. File I/O failures are reported before deployment; the file path is escaped in logs/build info only by removing CR/LF in config values, so the logs may contain the full user-selected filesystem path.
+- `VbiosSource.CheckFile(path)` is used by the GUI file picker. It runs the same `VbiosTools.NormalizeOptionRom`, `ExtractFwsec` compatibility check and `BuildDisplayOverride` used by deployment, returning a `VbiosFileCheck` with raw length/SHA-256, normalization detail, FWSEC detail, override SHA-256 and an error string if any check fails. Only a successful check switches the UI radio to file mode.
+- Both `Installer.Install` and `UsbRescue.CreateCore` call `VbiosSource.Load(opt)`. Downstream code is unchanged: the same display override rebuild, FWSEC extraction, feature file, display EFI patching, deployment chain and USB layout are used. Source-specific artifacts are recorded as `vbios-gpuz-image.bin` (file) vs `vbios-nvapi-image.bin` (NVAPI) in install backups, `vbios_source=gpuz-file`/`vbios_source_file=...` in `config.ini`, and `source=gpuz-file`/`source file=...` in USB `rescue-build-info.txt`.
+
+`src/GpuZTool.cs` extracts the already-embedded `assets/tools/GPU-Z.exe` from the `CMP30HX.assets.zip` manifest resource on demand:
+
+- destination: `%TEMP%\CMP30HX-Unlocker-GPUZ\GPU-Z.exe`;
+- if an existing destination has the same uncompressed entry length, it is reused; otherwise the entry is written to `GPU-Z.exe.new` and moved into place;
+- this works without a system deployment, so the user can use GPU-Z to export a VBIOS before installing anything or for a USB-only build;
+- the helper only extracts/launches GPU-Z. It does not automate GPU-Z clicks, validate which GPU is selected in GPU-Z, read the SPI, or save the BIOS itself. The temporary folder is not deleted automatically; GPU-Z may write its own settings there.
+
+`MainForm` adds the `VBIOS 提取方案` group (`rdoVbiosNvapi` default, `rdoVbiosFile`, `btnVbiosGpuZ`, `btnVbiosPick`, `lblVbiosPath`) and checks that file mode has a still-existing validated file before install/USB actions. The confirmation text and logs include the chosen source. `OnOpenGpuZ` (the existing “打开 GPU-Z” button) uses the installed tool when present and otherwise falls back to `GpuZTool.EnsureExecutable()`.
+
+The file-source CLI is implemented in `Program.cs`:
+
+```text
+--install-silent [--vbios-file <path> | --vbios-file=<path>]
+--usb-build-silent <drive> [gen3=1,rebar=1,sm=1,media=1,display=1] [--vbios-file <path> | --vbios-file=<path>]
+```
+
+`GetOptionValue` handles both forms for system install; the USB parse loop handles the separate and `=` forms among the feature tokens. Without the option the default NVAPI path is used. Silent modes still skip interactive safety confirmations but perform the same detection/logging and validation.
+
+### Why the export is manual
+
+GPU-Z 2.69 was probed with `/save`, `-savebios`, `/savebios` and `-save`; each launched the process but did not create the requested file. Only `-log` produced output. Automating the GPU-Z GUI (finding its controls, selecting the GPU and clicking Save BIOS) was deliberately not implemented. The supported flow is therefore: launch embedded GPU-Z → user selects the CMP 30HX and clicks Save BIOS → user selects the saved `.rom/.bin` → `VbiosSource.CheckFile` validates it → deployment/U盘 build consumes it. A GPU-Z export is still the running image, not an SPI read; an existing display override is exported as-is and rebuilt idempotently.
 
 ## Conflict detection, cleanup and restore (v1.3.0)
 
@@ -203,6 +234,8 @@ See [VERIFICATION.md](VERIFICATION.md).
 - The NVAPI running image can be shorter than the full Option ROM (real stock: 326,656 B). v1.1.1 fills trailing 0xFF padding to 327,168 B; the image must still contain all data through the patch/checksum region (≥0x4E000 B).
 - Reading the on-GPU image via NvAPI returns the running image, not the SPI flash backup.
 - If the driver does not expose `NvAPI_GPU_GetVbiosImage`, automatic extraction fails.
+- v1.6.0 allows a GPU-Z-exported file to replace the NVAPI read, but installing/preparing the rest of the chain still needs a working driver and device detection. GPU-Z has no usable automatic save CLI; export is manual, the user must pick the correct CMP 30HX, and the temporary GPU-Z folder is not removed automatically.
+- The GPU-Z file path has the same running-image semantics as NVAPI and no SPI-read capability. The validation accepts structurally valid 30HX TU116 images, so it cannot prove the file came from this exact card or a stock SPI image.
 - Boot guard relies on display EFI logs; no separate watchdog service.
 - v1.3.0 uninstall removes the project/legacy tasks, ESP files, firmware entries, GPU profile values and old display installer directory; it does not restore pre-install third-party state or delete distribution copies outside the installation directory. Backups/logs are no longer retained.
 - Conflict detection covers known/common 40HX/P104 remnants and common program search roots only; it is not a comprehensive forensic scanner. 40HX GPU-level display/power registry profile and P104Unlock `.state` recovery data are handled cautiously and documented in the README.
@@ -213,4 +246,5 @@ See [VERIFICATION.md](VERIFICATION.md).
 - v1.4.1 pre-unlock detection is advisory software inspection (CUDA current SM count plus EFI/loader log masks), not a direct fuse measurement; it can be ambiguous if logs are unavailable/stale or the card was already unlocked by another tool. Silent installs do not show interactive confirmation; the warnings do not prevent deployment when the user answers Yes. No hardware-damage experiment was performed. No EFI/VBIOS/firmware asset changed in v1.4.1.
 - A transient 4K160 display anomaly after warm reboots was observed on the test machine; it was not fixed in v1.4.1 (out of scope) and final verification used a cold boot.
 - v1.5.0 USB-only mode does not provide Windows display output or Gen3: those require the VBIOS/RM registry profile and Gen3 startup task omitted by design. It does not remove an existing internal deployment, so unplugging the USB restores stock only when no internal deployment is present. NVDEC/NVENC was verified only by boot-stage fuse logs, not a workload.
+- v1.6.0 file-source validation/install and a temporary-VHD USB build were tested, but no physical USB was available for a fresh physical build/boot. The v1.5.0 physical USB boot/coexistence evidence remains valid for the unchanged boot/USB layout.
 - The legacy loader's chain-target pin scans every volume, so the USB display EFI must stay on `\EFI\CMP30HX-USB\BOOTX64.EFI`. Old v1.2–v1.4 USB images with `\EFI\30HX\BOOTX64.EFI` should be rebuilt.

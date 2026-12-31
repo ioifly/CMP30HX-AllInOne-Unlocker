@@ -76,6 +76,7 @@
 
 - 官方页面：<https://www.techpowerup.com/gpuz/>
 - 本仓库文件：`assets/tools/GPU-Z.exe`（来自旧版 CMP30HXUnlocker v1.1 发布包，未修改）。
+- v1.6.0 起，程序可在用户点击“运行内置 GPU-Z 提取...”时把该内嵌文件（GPU-Z 2.69.0，11,640,832 B）释放到 `%TEMP%\CMP30HX-Unlocker-GPUZ\GPU-Z.exe` 并启动，供用户手动保存 VBIOS；本项目未修改其二进制、未自动化其界面，也不会自动刷写显卡。临时副本在用户机器上生成，可能包含 GPU-Z 自己的设置文件；其使用仍受 TechPowerUp 官方条款约束。
 - 许可说明：GPU-Z 对个人和商业使用免费，但不得作为**商业产品**的一部分再分发。本项目是非商业开放源码项目；实际许可以 TechPowerUp 官方页面为准。GPU-Z 的商标/版权归 TechPowerUp 所有。
 
 ## 10. NVIDIA 固件与 VBIOS 数据

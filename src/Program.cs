@@ -4,12 +4,12 @@ using System.Reflection;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("CMP 30HX 全功能一键解锁")]
-[assembly: AssemblyDescription("CMP 30HX (TU116) all-in-one unlock with pre-unlock SM/TPC mask checks and safety warnings, optional Gen3/ReBAR/24 SM/NVDEC-NVENC/DP-DVI display, system-free USB boot mode, USB boot/rescue builder, 40HX/P104 conflict detection and cleanup")]
+[assembly: AssemblyDescription("CMP 30HX (TU116) all-in-one unlock with NVAPI or built-in GPU-Z VBIOS input, pre-unlock SM/TPC mask checks and safety warnings, optional Gen3/ReBAR/24 SM/NVDEC-NVENC/DP-DVI display, system-free USB boot mode, USB boot/rescue builder, 40HX/P104 conflict detection and cleanup")]
 [assembly: AssemblyProduct("CMP30HX-Unlocker-AllInOne")]
 [assembly: AssemblyCompany("CMP30HX-AllInOne contributors")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 CMP30HX-AllInOne contributors")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace Cmp30HxAllInOne
 {
@@ -34,7 +34,13 @@ namespace Cmp30HxAllInOne
                 }
                 if (args.Length > 0 && string.Equals(args[0], "--install-silent", StringComparison.OrdinalIgnoreCase))
                 {
-                    try { Installer.Install(new InstallOptions(), null); return 0; }
+                    try
+                    {
+                        InstallOptions opt = new InstallOptions();
+                        opt.VbiosFilePath = GetOptionValue(args, "--vbios-file");
+                        Installer.Install(opt, null);
+                        return 0;
+                    }
                     catch (Exception ex)
                     {
                         try { Directory.CreateDirectory(AppPaths.InstallDir); File.AppendAllText(AppPaths.InstallLog, ex.ToString() + "\r\n"); } catch { }
@@ -59,7 +65,23 @@ namespace Cmp30HxAllInOne
                         if (letterText.Length != 1) throw new ArgumentException("无效的 U 盘盘符: " + args[1]);
                         char letter = char.ToUpperInvariant(letterText[0]);
                         InstallOptions opt = new InstallOptions();
-                        if (args.Length > 2) ParseUsbOptions(args[2], opt);
+                        for (int i = 2; i < args.Length; i++)
+                        {
+                            string arg = args[i];
+                            if (string.Equals(arg, "--vbios-file", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (i + 1 >= args.Length) throw new ArgumentException("--vbios-file 缺少文件路径");
+                                opt.VbiosFilePath = args[++i];
+                            }
+                            else if (arg.StartsWith("--vbios-file=", StringComparison.OrdinalIgnoreCase))
+                            {
+                                opt.VbiosFilePath = arg.Substring("--vbios-file=".Length);
+                            }
+                            else
+                            {
+                                ParseUsbOptions(arg, opt);
+                            }
+                        }
                         UsbRescue.Create(letter, opt, null);
                         return 0;
                     }
@@ -109,6 +131,22 @@ namespace Cmp30HxAllInOne
                 else if (key == "display") opt.Display = on;
                 else throw new ArgumentException("未知选项: " + key);
             }
+        }
+
+        private static string GetOptionValue(string[] args, string name)
+        {
+            if (args == null) return "";
+            for (int i = 1; i < args.Length; i++)
+            {
+                if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (i + 1 >= args.Length) throw new ArgumentException(name + " 缺少文件路径");
+                    return args[i + 1];
+                }
+                if (args[i].StartsWith(name + "=", StringComparison.OrdinalIgnoreCase))
+                    return args[i].Substring(name.Length + 1);
+            }
+            return "";
         }
     }
 }

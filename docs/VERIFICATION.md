@@ -5,7 +5,110 @@ Test environment:
 - Windows 11 Pro (10.0.26300), UEFI, Secure Boot off.
 - ASUS/NVIDIA CMP 30HX (TU116, `10DE:2189`), VBIOS `90.16.58.00.21`.
 - Intel iGPU as secondary display.
-    - Driver used during the tests: 32.0.16.2172 (621.72 RainCandy/CMP modified). The app does not check driver version, but runtime VBIOS extraction requires the driver to expose `NvAPI_GPU_GetVbiosImage`.
+    - Driver used during the tests: 32.0.16.2172 (621.72 RainCandy/CMP modified). The app does not check driver version. The default NVAPI VBIOS source requires the driver to expose `NvAPI_GPU_GetVbiosImage`; v1.6.0's optional GPU-Z file source does not call that API but still requires a working driver for device detection and the rest of the deployment.
+
+## v1.6.0 built-in GPU-Z VBIOS source (2026-12-31)
+
+Release/installed executable: 29,273,600 B, `FileVersion 1.6.0.0`, SHA-256:
+
+```text
+B22BDD320DB56C78E3DCA22962144CCA319BC87AC1953E08FD03CAF3075DD82D
+```
+
+The installed copy at `C:\ProgramData\CMP30HX-Unlocker\CMP30HX-Unlocker.exe` had the same hash. `config.ini` recorded `version=1.6.0`, all five features on, and the final source `vbios_source=nvapi`. No EFI, firmware payload or embedded binary asset changed. The display EFI asset remained 549,376 B, SHA-256 `9C40756DC0F438AD2BD52553C3A5A80C0B272546D48C758BFC63EDACC20923E3`. The embedded GPU-Z remained 11,640,832 B, SHA-256 `064150DEBA75FA350CC46CD778345399DC12E059AE5FE2798B382074AEC2C76B`.
+
+### GPU-Z 2.69 command-line capability probe
+
+The built-in GPU-Z was launched elevated with four candidate automatic-save forms:
+
+```text
+/save <path>       -> process started, output file not created
+-savebios <path>   -> process started, output file not created
+/savebios <path>   -> process started, output file not created
+-save <path>       -> process started, output file not created
+-log <path>        -> process started, output CSV created (567 B)
+```
+
+The probe result is in the build evidence `gpuz-cli-test\result.txt`. GPU-Z 2.69 therefore has no usable automatic BIOS-save command line for this purpose. v1.6.0 does not automate clicks in the GPU-Z window and asks the user to save from the GPU-Z UI.
+
+### File-source validation probe
+
+`VbiosSourceProbe.exe` was compiled from the full source with the embedded assets resource and exercised `VbiosSource.CheckFile` / `VbiosSource.Load` plus the default NVAPI path:
+
+- **327,168 B Option ROM** (`cmp30hx-stock-optionrom.rom`, original Option ROM): `check.success=True`, length 327,168 B, SHA-256 `107fab88d5c6f51a345bf0fe9ce7b3941631b43ed4ef80b7a7c5ba3e4b3a6d46`, normalize detail "输入为 327,168 B Option ROM。", FWSEC 40,432 B (base `0x11000`, descriptor `0x3EA28`, SHA-256 `f63a4c7b...`, metadata matched), rebuilt display override `585ecb871016a4f02d64bb7e16bd32ce2f260115bb197c89af4fdc93ecba24cd`.
+- **1,047,040 B full dump** (`cmp30hx-stock-fulldump.rom`): `check.success=True`, SHA-256 `f3d08f0d03792ab0a2b2b7542e8b10932045efc4f25378dee3496e661ddec09f`, normalize detail "输入为 1,047,040 B 完整 dump，已提取 0x28600 处的 Option ROM。", FWSEC metadata matched, and the same display override `585ecb87...`.
+- **Default NVAPI path** (after the final all-on installation): `nvapi.source=nvapi`, bytes 327,168, SHA-256 `585ecb87...`, bus 9; behavior was unchanged.
+- Negative paths are handled by the same `NormalizeOptionRom`/`ValidateCmp30HxRom`/`ExtractFwsec` checks used before v1.6.0 (wrong length, bad `55 AA` header, wrong PCI ID, inconsistent two copies in a full dump, PADCTL mismatch, incompatible FWSEC metadata). `CheckFile` returns `Success=false` with the error and the UI does not switch to file mode. The validation probe did not modify the system.
+
+### On-demand GPU-Z extraction
+
+`GpuZTool.EnsureExecutable()` was compiled into the probe with the same embedded assets zip. Run elevated, it returned `%TEMP%\CMP30HX-Unlocker-GPUZ\GPU-Z.exe`; size 11,640,832 B and SHA-256 `064150de...` matched the embedded `assets\tools\GPU-Z.exe`. An earlier non-elevated probe hit `UnauthorizedAccessException` when creating/writing under the per-user temp path; the shipped application requires administrator rights via its manifest, and the elevated probe succeeded. The extraction directory is not removed automatically. This check verified extraction/hash reuse only; it did not click GPU-Z UI controls.
+
+### File-source system deployment
+
+The final candidate was installed with:
+
+```text
+CMP30HX-Unlocker-AllInOne.exe --install-silent --vbios-file "<327,168 B Option ROM>"
+```
+
+Exit code 0. `install.log` recorded `VBIOS 来源: GPU-Z 导出文件 path=..., bytes=327168, sha256=107fab88...`, followed by the same normalization, FWSEC and display-override rebuild sequence. `config.ini` recorded `vbios_source=gpuz-file` and `vbios_source_file=...`; the backup directory contained:
+
+```text
+vbios-gpuz-image.bin        327,168 B  sha256 107fab88...
+vbios-option-rom.bin        327,168 B  sha256 107fab88...
+display-override-built.rom  327,168 B  sha256 585ecb87...
+```
+
+`vbios-build-info.txt` recorded `source=gpuz-file`, `source file=...`, and `source image: ...`. After this test the system was reinstalled with the default `--install-silent` (no `--vbios-file`) so the final installed configuration uses NVAPI. That default install recorded `VBIOS 来源: NVAPI running image=...` and `vbios_source=nvapi`; it rebuilt the already-overridden input idempotently and kept the same override hash. The machine was rebooted at `2026-12-31 12:57:42` and verified after boot (see below).
+
+### File-source USB build (temporary VHD)
+
+The physical USB used in v1.5.0 was unplugged for this release; no removable USB volume existed and no `E:` drive was present. To exercise the same `UsbRescue.CreateCore` file-source path without touching a real USB, a test harness (`UsbFileSourceHarness.exe`, compiled from the same source and embedded assets, not shipped) built to a 512 MB temporary VHD:
+
+- diskpart created/attached an MBR/FAT32 VHD assigned `V:`, label `GPUZTEST`, size 531,562,496 B;
+- harness call `UsbFileSourceHarness.exe <Option ROM> <log>` with `UsbRescue.CreateCore('V', opt, log, true)` returned **harness exit=0** (the last boolean is the internal test-only non-removable override);
+- build ran `2026-12-31 13:00:57`–`13:01:07`; `bcdboot /s` exit 0; verification passed;
+- `EFI\Boot\BOOTX64.EFI` and `EFI\CMP30HX\CMP30HX.EFI` were 1,522,688 B, SHA-256 `ADBCA749...`;
+- `EFI\CMP30HX-USB\BOOTX64.EFI` was 549,376 B, SHA-256 `9C40756DC0F438AD2BD52553C3A5A80C0B272546D48C758BFC63EDACC20923E3`;
+- `EFI\30HX\BOOTX64.EFI` was absent (correct exclusive USB path);
+- `chain-target.txt` contained `\EFI\CMP30HX-USB\BOOTX64.EFI`;
+- `Tools\display-override-auto.rom` was 327,168 B, SHA-256 `585ecb87...`;
+- `rescue-build-info.txt` recorded `CMP30HX All-in-One 1.6.0`, `mode=USB-only...`, `source=gpuz-file`, `source file=...`, `source image bytes=327168 sha256=107fab88...`, base/Option ROM and override hashes, FWSEC hashes, display EFI path and all five features on;
+- `Tools\usb-build.log` recorded `VBIOS 来源: GPU-Z 导出文件 ...` and the warning/detection lines; firmware BootOrder was unchanged and no system deployment was written by the build.
+
+The test VHD was detached and deleted after verification; volumes C: and D: were the only volumes remaining. The VHD's `Tools\CMP30HX-Unlocker-AllInOne.exe` was the test harness binary (29,268,480 B), not the final release executable, so its hash is not release evidence. The EFI/boot/display/tool-independent files above are from the actual `UsbRescue` code path.
+
+### GUI
+
+The v1.6.0 UI was captured with a source-built GUI harness that still instantiates the real `MainForm`:
+
+- system mode with a validated `cmp30hx-vbios.rom`: `rdoVbiosFile.checked=True`, label `已校验: cmp30hx-vbios.rom (327168 B)`, source UI label and install button "重新部署 / 修复"; image 140,438 B;
+- U盘 mode with the validated file: same validated label, primary button `一键写入 U 盘启动`, existing-installation red warning retained; image 141,974 B;
+- U盘 mode with default source: `rdoVbiosNvapi.checked=True`, label `默认：NVAPI 自动读取当前运行镜像`; image 142,319 B;
+- system mode with SM/media/display unchecked: default NVAPI source, five checkboxes independently visible; image 140,241 B.
+
+No automated click of GPU-Z's Save BIOS button was performed. The test harness did not call the real install/U盘 buttons; those paths were exercised by the probes/CLI/system install/VHD harness above.
+
+### Final system state
+
+After the final default NVAPI reinstall and reboot (boot time `2026-12-31 12:58:35`), verified:
+
+- installed executable and config version 1.6.0 with `vbios_source=nvapi` and all five features on;
+- CUDA **24 SM**; GPU display **Enabled/Yes**; BAR1 **8192 MiB**;
+- `Gen3Set --status`: `Gen3 active (attempt 1): cur=Gen3 x16 max=Gen3 x16 cap=Gen3 ...`;
+- scheduled tasks `CMP30HX-ChainBootNext` and `CMP30HX-Gen3Speed` both Ready/SYSTEM, no `TEMP-*` tasks;
+- at the time of the final check, volumes were only C: and D: (the physical USB remained absent).
+
+Evidence is in the build workspace (not shipped): `.tools\feature-test\gpuz-cli-test\result.txt`, `.tools\feature-test\gpuz-vbios-test\*.rom`, `.tools\feature-test\gpuz-extract-elevated.txt`, `.tools\feature-test\gpuz-vhd-test\result.txt`/`harness.log`, `.tools\feature-test\ui-v160-*.png`/`.txt`, and the installed `install.log`, `config.ini` and backup folders.
+
+### Not tested / limits
+
+- No physical USB build or physical USB UEFI boot was performed for v1.6.0 because the drive was absent. Only the temporary-VHD build path was verified; the v1.5.0 physical 16 GB USB boot/coexistence results remain the physical-boot evidence.
+- No automated GPU-Z GUI click or Save BIOS step was performed; GPU-Z CLI save commands were attempted and failed. The user must choose the CMP 30HX in GPU-Z and save manually.
+- Only the two representative input formats above were probed (327,168 B Option ROM and 1,047,040 B full dump); other valid 0x4E000–0x4FE00 B running-image variants share the same code path but were not exhaustively enumerated. The test file was the known `90.16.58.00.21` stock image; other 30HX VBIOS versions remain experimental.
+- No SPI/EEPROM VBIOS read or write was implemented. GPU-Z save and NVAPI both reflect the currently running image, including any existing display override.
+- The multi-instance/temp-directory race, GPU-Z self-update/network behavior, and GPU-Z licensing/usage terms were not tested or changed. The temp GPU-Z folder is not cleaned up automatically.
 
 ## v1.5.0 USB boot deployment mode, zero-system-change build and boot-entry cleanup (2026-12-31)
 
@@ -407,13 +510,13 @@ Evidence after boot:
 
 ## Not yet tested / limitations
 
-- The USB feature has not been tested with a physical USB flash drive, a real UEFI USB boot, or BitLocker-protected Windows. The VHD used for the full-volume test was a fixed disk, so removable-media detection and firmware enumeration of a USB device remain unverified.
+- The v1.5.0 physical USB test covered a 16 GB drive and a real UEFI boot; BitLocker recovery, other drives/mainboards and v1.6.0 file-source USB boot on physical media remain unverified. v1.6.0's physical USB was absent, so its file-source USB build was verified only on a temporary VHD.
 - USB drives larger than 32 GB may fail to format as FAT32 on Windows versions with the older built-in limit; see the README.
-- The U盘 builder copies the running tool into `Tools\`; it does not test whether that copied tool can re-repair the internal ESP from a USB-booted Windows.
+- The U盘 builder copies the running tool into `Tools\`; re-repairing an internal ESP by running that copy from a USB-booted Windows was not exercised.
 - Other 30HX boards / VBIOS versions were not tested; v1.1.x accepts structurally matching image chains but only 90.16.58.00.21 is hardware-validated.
 - Other ASUS/CMP 30HX VBIOS versions and other board vendors were not tested. No VBIOS version string gate exists, but the patch's layout and FWSEC metadata checks may reject them.
-- The "卸载 / 清理" button was not run destructively on the verified machine; it would remove the current unlock chain.
-- Driver versions other than 621.72 were not exercised. Drivers without `NvAPI_GPU_GetVbiosImage` cannot use v1.1.x automatic extraction.
+- The "卸载 / 清理" button was exercised destructively in the v1.3.0 and v1.5.0 test cycles; it was not run again after the final v1.6.0 all-on installation (which would remove the current verified unlock chain).
+- Driver versions other than 621.72 were not exercised. Drivers without `NvAPI_GPU_GetVbiosImage` cannot use the default NVAPI extraction, but can use v1.6.0's GPU-Z file source if other runtime requirements are met.
 - No test on DVI output, dual 30HX, non-ASUS boards, or Windows 10.
 - Secure Boot-on operation is not supported by this tool.
 

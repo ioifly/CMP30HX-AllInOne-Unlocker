@@ -128,17 +128,12 @@ namespace Cmp30HxAllInOne
                     Log(log, "显示输出解锁前接口警告: " + SafetyWarnings.DisplayCleaningWarning);
                 }
 
-                NvVbiosImage nv = NvApiVbios.Read();
-                if (!nv.Success)
-                    throw new InvalidOperationException("无法从当前显卡提取 VBIOS（需要驱动提供 NvAPI_GPU_GetVbiosImage）：" + nv.Error);
-                if (nv.Truncated)
-                    throw new InvalidOperationException("NVAPI 返回的 VBIOS 镜像可能被截断，已中止 U 盘链构建。");
-                string rawHash = VbiosTools.Sha256Hex(nv.Image);
-                Log(log, "VBIOS 提取: running image=" + nv.Image.Length + " B, sha256=" + rawHash +
-                         ", device=10DE:2189, bus=" + nv.BusId);
+                VbiosSourceImage vbiosSource = VbiosSource.Load(opt);
+                string rawHash = vbiosSource.RawSha256;
+                Log(log, "VBIOS 来源: " + vbiosSource.Description);
 
                 string normalizeDetail;
-                byte[] baseOptionRom = VbiosTools.NormalizeOptionRom(nv.Image, out normalizeDetail);
+                byte[] baseOptionRom = VbiosTools.NormalizeOptionRom(vbiosSource.RawImage, out normalizeDetail);
                 Log(log, "VBIOS 镜像: " + normalizeDetail);
 
                 FwsecInfo fwsec = VbiosTools.ExtractFwsec(baseOptionRom);
@@ -233,7 +228,9 @@ namespace Cmp30HxAllInOne
                               "created=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" +
                               "mode=USB-only (files written to this USB only; no internal ESP, registry, tasks or firmware boot variables)\r\n" +
                               "gpu=" + st.DriverDesc + "\r\ndriver=" + st.DriverVersion + "\r\nvbios=" + st.VbiosVersion + "\r\n" +
-                              "nvapi image bytes=" + nv.Image.Length + " sha256=" + rawHash + "\r\n" +
+                              "source=" + vbiosSource.Source + "\r\n" +
+                              (string.IsNullOrEmpty(vbiosSource.FilePath) ? "" : "source file=" + vbiosSource.FilePath + "\r\n") +
+                              "source image bytes=" + vbiosSource.RawImage.Length + " sha256=" + rawHash + "\r\n" +
                               "base option ROM bytes=" + baseOptionRom.Length + " sha256=" + VbiosTools.Sha256Hex(baseOptionRom) + "\r\n" +
                               "display override bytes=" + build.Output.Length + " sha256=" + build.OutputSha256 + "\r\n" +
                               "fwsec bytes=" + fwsec.Prod.Length + " sha256=" + fwsec.ProdSha256 + "\r\n" +

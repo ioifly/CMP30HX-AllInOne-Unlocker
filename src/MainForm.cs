@@ -36,6 +36,11 @@ namespace Cmp30HxAllInOne
         private RadioButton rdoSystem;
         private RadioButton rdoUsb;
         private Label lblMode;
+        private RadioButton rdoVbiosNvapi;
+        private RadioButton rdoVbiosFile;
+        private Button btnVbiosGpuZ;
+        private Button btnVbiosPick;
+        private Label lblVbiosPath;
         private Button btnInstall;
         private Button btnRefresh;
         private Button btnGpuZ;
@@ -51,6 +56,8 @@ namespace Cmp30HxAllInOne
         private bool _statusBusy;
         private bool _installAllowed;
         private SystemStatus _lastStatus;
+        private string _vbiosFilePath = "";
+        private VbiosFileCheck _vbiosFileCheck;
 
         private int S(int value)
         {
@@ -74,7 +81,7 @@ namespace Cmp30HxAllInOne
                 _scale = g.DpiX / 96f;
             }
             Text = "CMP 30HX 全功能一键解锁 v" + AppPaths.AppVersion;
-            ClientSize = Sz(900, 750);
+            ClientSize = Sz(900, 844);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -99,7 +106,7 @@ namespace Cmp30HxAllInOne
             Controls.Add(title);
 
             Label sub = new Label();
-            sub.Text = "TU116 · 10DE:2189 · VBIOS 自动提取 · Gen3 / 8 GiB ReBAR / 24 SM / NVDEC+NVENC / DP+DVI";
+            sub.Text = "TU116 · 10DE:2189 · VBIOS: NVAPI / 内置 GPU-Z · Gen3 / 8 GiB ReBAR / 24 SM / NVDEC+NVENC / DP+DVI";
             sub.AutoSize = true;
             sub.ForeColor = ColDim;
             sub.Location = Pt(26, 50);
@@ -188,14 +195,44 @@ namespace Cmp30HxAllInOne
             lblNote.Size = Sz(800, 36);
             featureGroup.Controls.Add(lblNote);
 
-            btnInstall = MakeButton("一键解锁并安装", 24, 486, 180, 44, ColAccent, Color.White, true);
-            btnConflict = MakeButton("冲突检测", 212, 489, 80, 38, ColButton, ColText, false);
-            btnRefresh = MakeButton("刷新状态", 298, 489, 80, 38, ColButton, ColText, false);
-            btnGpuZ = MakeButton("打开 GPU-Z", 384, 489, 95, 38, ColButton, ColText, false);
-            btnUsbRescue = MakeButton("U盘救援", 485, 489, 85, 38, ColButton, ColText, false);
-            btnUninstall = MakeButton("卸载 / 清理", 576, 489, 105, 38, ColButton, ColText, false);
-            btnReboot = MakeButton("重启电脑", 687, 489, 85, 38, ColButton, ColText, false);
-            btnOpenLog = MakeButton("打开日志", 778, 489, 80, 38, ColButton, ColText, false);
+            GroupBox vbiosGroup = new GroupBox();
+            vbiosGroup.Text = "VBIOS 提取方案";
+            vbiosGroup.ForeColor = ColText;
+            vbiosGroup.BackColor = ColPanel;
+            vbiosGroup.Location = Pt(24, 486);
+            vbiosGroup.Size = Sz(852, 84);
+            Controls.Add(vbiosGroup);
+
+            rdoVbiosNvapi = MakeRadioButton("自动读取（NVAPI 当前运行镜像）", 16, 24);
+            rdoVbiosFile = MakeRadioButton("使用 GPU-Z 导出的 VBIOS 文件", 300, 24);
+            rdoVbiosNvapi.Checked = true;
+            vbiosGroup.Controls.Add(rdoVbiosNvapi);
+            vbiosGroup.Controls.Add(rdoVbiosFile);
+
+            btnVbiosGpuZ = MakeButton("运行内置 GPU-Z 提取...", 16, 52, 166, 26, ColButton, ColText, false);
+            btnVbiosPick = MakeButton("选择 .rom 文件...", 190, 52, 150, 26, ColButton, ColText, false);
+            vbiosGroup.Controls.Add(btnVbiosGpuZ);
+            vbiosGroup.Controls.Add(btnVbiosPick);
+
+            lblVbiosPath = new Label();
+            lblVbiosPath.Text = "默认：NVAPI 自动读取当前运行镜像";
+            lblVbiosPath.AutoSize = false;
+            lblVbiosPath.AutoEllipsis = true;
+            lblVbiosPath.Location = Pt(352, 57);
+            lblVbiosPath.Size = Sz(486, 20);
+            lblVbiosPath.Font = new Font("Microsoft YaHei UI", 8.5f);
+            lblVbiosPath.ForeColor = ColDim;
+            lblVbiosPath.BackColor = ColPanel;
+            vbiosGroup.Controls.Add(lblVbiosPath);
+
+            btnInstall = MakeButton("一键解锁并安装", 24, 580, 180, 44, ColAccent, Color.White, true);
+            btnConflict = MakeButton("冲突检测", 212, 583, 80, 38, ColButton, ColText, false);
+            btnRefresh = MakeButton("刷新状态", 298, 583, 80, 38, ColButton, ColText, false);
+            btnGpuZ = MakeButton("打开 GPU-Z", 384, 583, 95, 38, ColButton, ColText, false);
+            btnUsbRescue = MakeButton("U盘救援", 485, 583, 85, 38, ColButton, ColText, false);
+            btnUninstall = MakeButton("卸载 / 清理", 576, 583, 105, 38, ColButton, ColText, false);
+            btnReboot = MakeButton("重启电脑", 687, 583, 85, 38, ColButton, ColText, false);
+            btnOpenLog = MakeButton("打开日志", 778, 583, 80, 38, ColButton, ColText, false);
             Controls.Add(btnInstall);
             Controls.Add(btnConflict);
             Controls.Add(btnRefresh);
@@ -209,7 +246,7 @@ namespace Cmp30HxAllInOne
             lblAction.Text = "正在初始化...";
             lblAction.ForeColor = ColDim;
             lblAction.AutoSize = false;
-            lblAction.Location = Pt(24, 538);
+            lblAction.Location = Pt(24, 632);
             lblAction.Size = Sz(852, 22);
             lblAction.AutoEllipsis = true;
             Controls.Add(lblAction);
@@ -223,7 +260,7 @@ namespace Cmp30HxAllInOne
             logBox.BackColor = Color.FromArgb(12, 14, 18);
             logBox.ForeColor = Color.FromArgb(215, 220, 228);
             logBox.BorderStyle = BorderStyle.FixedSingle;
-            logBox.Location = Pt(24, 564);
+            logBox.Location = Pt(24, 658);
             logBox.Size = Sz(852, 154);
             Controls.Add(logBox);
 
@@ -231,7 +268,7 @@ namespace Cmp30HxAllInOne
             footer.Text = "不刷写 SPI / VBIOS，不写 OTP。U 盘模式只写 U 盘；系统部署会写 ESP、GPU 注册表和启动任务。";
             footer.ForeColor = ColDim;
             footer.AutoSize = true;
-            footer.Location = Pt(24, 724);
+            footer.Location = Pt(24, 818);
             Controls.Add(footer);
 
             toolTip = new ToolTip();
@@ -242,6 +279,10 @@ namespace Cmp30HxAllInOne
             toolTip.SetToolTip(chkDisplay, "通过显示 EFI 的 TU116 显示阶段并提供 VBIOS 覆盖；取消后不点亮 30HX 显示器、不启用显示阶段或写入显示 VBIOS/专用配置。请确保有核显或第二显卡。启用前必须确认显示器与显卡的 DP/DVI 接口已清洁无异物；异物短路可能烧毁显卡。");
             toolTip.SetToolTip(rdoSystem, "写入本机 ESP 的解锁/显示 EFI、GPU 注册表 profile 和计划任务；卸载前持续生效。");
             toolTip.SetToolTip(rdoUsb, "U 盘启动模式：只格式化并写入所选可移动 U 盘，不写内部 ESP、GPU 注册表、计划任务或固件启动项。从主板启动菜单选择该 U 盘时生效；本机未安装系统解锁时，拔掉 U 盘正常启动即为默认。");
+            toolTip.SetToolTip(rdoVbiosNvapi, "默认：通过 NVIDIA 驱动的 NvAPI_GPU_GetVbiosImage 读取当前运行中的 VBIOS。");
+            toolTip.SetToolTip(rdoVbiosFile, "使用 GPU-Z 的 Save BIOS 导出的 .rom/.bin 文件；工具会校验 PCI ID、Option ROM 布局、PADCTL 和 FWSEC 后再构建显示覆盖和显示 EFI。");
+            toolTip.SetToolTip(btnVbiosGpuZ, "从内嵌资源启动 GPU-Z 2.69：选择 CMP 30HX，点击相机/Save BIOS 保存 .rom，再回到本工具选择该文件。");
+            toolTip.SetToolTip(btnVbiosPick, "选择 GPU-Z 导出的 VBIOS 文件并校验；校验通过后，系统部署和 U 盘构建都会使用该文件。");
             toolTip.SetToolTip(btnUsbRescue, "等同选择“U 盘启动”模式后制作：只写所选 U 盘，不修改本机系统。");
             toolTip.SetToolTip(btnConflict, "检测本机 40HX/P104 系列解锁软件的启动项、ESP、任务、服务、程序目录残留及其与本项目的冲突；可备份后清除或还原。");
 
@@ -253,14 +294,18 @@ namespace Cmp30HxAllInOne
             btnUninstall.Click += delegate { OnUninstall(); };
             btnReboot.Click += delegate { OnReboot(); };
             btnOpenLog.Click += delegate { OnOpenLog(); };
+            btnVbiosGpuZ.Click += delegate { OnRunGpuZExtract(); };
+            btnVbiosPick.Click += delegate { OnPickVbiosFile(); };
+            rdoVbiosNvapi.CheckedChanged += delegate { UpdateVbiosUi(); };
+            rdoVbiosFile.CheckedChanged += delegate { UpdateVbiosUi(); };
             FormClosing += OnFormClosing;
             Shown += delegate { RefreshStatus(); };
 
             AppendLog("CMP 30HX 全功能一键解锁 v" + AppPaths.AppVersion);
             AppendLog("参考 CMP30HXUnlocker v1.1 的单文件图形化部署方式；显示解锁部分基于 CMP 30HX display unlock。");
-            AppendLog("安装时会通过 NVAPI 提取当前 VBIOS 并替换显示 EFI 的 FWSEC；显示输出开启时还会重建显示覆盖。");
+            AppendLog("默认通过 NVAPI 提取当前运行 VBIOS；也可在“VBIOS 提取方案”选择内置 GPU-Z 导出的 .rom 文件。");
             AppendLog("请先确认已安装可用的 CMP 30HX 驱动，并关闭 Secure Boot。");
-            AppendLog("不再检查 VBIOS 版本；但驱动必须提供 NvAPI_GPU_GetVbiosImage。");
+            AppendLog("不检查 VBIOS 版本；NVAPI 模式要求驱动提供 NvAPI_GPU_GetVbiosImage，也可选择内置 GPU-Z 导出的 .rom 文件。");
             AppendLog("支持制作 U 盘启动/救援盘；制作会格式化所选 U 盘，并从主板启动菜单选择该 U 盘启动。");
             AppendLog("U 盘启动模式只写 U 盘：不修改内部 ESP、GPU 注册表、计划任务或固件启动项；正常不选该 U 盘则按原系统启动。");
             AppendLog("支持 40HX/P104 解锁软件残留与冲突检测；清除前会自动备份，可还原上次清理。");
@@ -269,6 +314,7 @@ namespace Cmp30HxAllInOne
             rdoUsb.CheckedChanged += delegate { UpdateModeUi(); };
             LoadInstalledOptions();
             UpdateModeUi();
+            UpdateVbiosUi();
         }
 
         private Label MakeStatusLabel(int x, int y, int w, int h)
@@ -400,6 +446,41 @@ namespace Cmp30HxAllInOne
             btnInstall.Text = usb ? "一键写入 U 盘启动" : (installed ? "重新部署 / 修复" : "一键解锁并安装");
         }
 
+        private void UpdateVbiosUi()
+        {
+            if (rdoVbiosFile == null || lblVbiosPath == null) return;
+            if (rdoVbiosFile.Checked)
+            {
+                if (string.IsNullOrEmpty(_vbiosFilePath) || !File.Exists(_vbiosFilePath))
+                {
+                    lblVbiosPath.Text = "尚未选择 VBIOS 文件，请点击“选择 .rom 文件...”";
+                    lblVbiosPath.ForeColor = ColRed;
+                }
+                else
+                {
+                    string state = _vbiosFileCheck != null && _vbiosFileCheck.Success ? "已校验: " : "";
+                    lblVbiosPath.Text = state + Path.GetFileName(_vbiosFilePath) + " (" + new FileInfo(_vbiosFilePath).Length + " B)";
+                    lblVbiosPath.ForeColor = ColGreen;
+                }
+            }
+            else
+            {
+                lblVbiosPath.Text = "默认：NVAPI 自动读取当前运行镜像";
+                lblVbiosPath.ForeColor = ColDim;
+            }
+        }
+
+        private bool RequireVbiosFileIfSelected()
+        {
+            if (!rdoVbiosFile.Checked) return true;
+            if (!string.IsNullOrEmpty(_vbiosFilePath) && File.Exists(_vbiosFilePath)) return true;
+            MessageBox.Show(this,
+                "当前选择了“使用 GPU-Z 导出的 VBIOS 文件”，但还没有选择有效的文件。\n\n" +
+                "请点击“选择 .rom 文件...”选择 GPU-Z 保存的 VBIOS 文件；或切回“自动读取（NVAPI 当前运行镜像）”。",
+                "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return false;
+        }
+
         private void AppendLog(string message)
         {
             if (logBox == null || logBox.IsDisposed) return;
@@ -439,6 +520,10 @@ namespace Cmp30HxAllInOne
             chkDisplay.Enabled = !_busy && !_statusBusy;
             if (rdoSystem != null) rdoSystem.Enabled = !_busy && !_statusBusy;
             if (rdoUsb != null) rdoUsb.Enabled = !_busy && !_statusBusy;
+            if (rdoVbiosNvapi != null) rdoVbiosNvapi.Enabled = !_busy && !_statusBusy;
+            if (rdoVbiosFile != null) rdoVbiosFile.Enabled = !_busy && !_statusBusy;
+            if (btnVbiosGpuZ != null) btnVbiosGpuZ.Enabled = !_busy && !_statusBusy;
+            if (btnVbiosPick != null) btnVbiosPick.Enabled = !_busy && !_statusBusy;
         }
 
         private void RefreshStatus()
@@ -605,6 +690,7 @@ namespace Cmp30HxAllInOne
                 return;
             }
 
+            if (!RequireVbiosFileIfSelected()) return;
             if (!ConfirmSmUnlockSafety()) return;
             if (!ConfirmDisplayCleaningSafety()) return;
 
@@ -622,7 +708,17 @@ namespace Cmp30HxAllInOne
                 msg.AppendLine("请确保本机有核显或第二张显卡可提供画面。");
             }
             msg.AppendLine();
-            msg.AppendLine("安装时会从当前显卡提取运行中的 VBIOS，并替换显示 EFI 中的 FWSEC；");
+            if (rdoVbiosFile.Checked)
+            {
+                msg.AppendLine("VBIOS 来源：GPU-Z 导出文件");
+                msg.AppendLine(_vbiosFilePath);
+                msg.AppendLine("将使用该文件校验/重建显示覆盖和 FWSEC，不再从驱动读取当前 VBIOS。");
+            }
+            else
+            {
+                msg.AppendLine("VBIOS 来源：NVAPI 自动读取当前运行中的 VBIOS。");
+                msg.AppendLine("安装时会从当前显卡提取 VBIOS，并替换显示 EFI 中的 FWSEC。");
+            }
             msg.AppendLine("显示输出开启时会同时生成并写入 VBIOS 覆盖和显示/RM profile。");
             msg.AppendLine("不刷写 SPI/VBIOS，不写 OTP。安装完成后需要重启生效。");
             msg.AppendLine();
@@ -637,6 +733,7 @@ namespace Cmp30HxAllInOne
             opt.Sm = chkSm.Checked;
             opt.Media = chkMedia.Checked;
             opt.Display = chkDisplay.Checked;
+            opt.VbiosFilePath = rdoVbiosFile.Checked ? _vbiosFilePath : "";
 
             _busy = true;
             UpdateButtons();
@@ -772,6 +869,7 @@ namespace Cmp30HxAllInOne
                 return;
             }
 
+            if (!RequireVbiosFileIfSelected()) return;
             bool systemInstalled = _lastStatus != null && _lastStatus.ToolInstalled;
             List<RemovableDriveInfo> drives = UsbRescue.ListRemovableDrives();
             if (drives.Count == 0)
@@ -798,11 +896,13 @@ namespace Cmp30HxAllInOne
             opt.Sm = chkSm.Checked;
             opt.Media = chkMedia.Checked;
             opt.Display = chkDisplay.Checked;
+            opt.VbiosFilePath = rdoVbiosFile.Checked ? _vbiosFilePath : "";
 
             string confirm = "U 盘启动模式：只写入该 U 盘，不修改本机系统。\n\n" +
                              "即将格式化 " + target.Display + "。\n\n" +
                              "该 U 盘上的所有数据都会被清空，操作不可撤销。\n\n" +
-                             "将写入的功能：" + DescribeOptions(opt) + "\n";
+                             "将写入的功能：" + DescribeOptions(opt) + "\n" +
+                             "VBIOS 来源：" + (rdoVbiosFile.Checked ? "GPU-Z 导出文件 " + _vbiosFilePath : "NVAPI 自动读取") + "\n";
             if (!opt.Display)
                 confirm += "\n警告：显示输出解锁已关闭。从该 U 盘启动时 30HX 不会点亮显示器，请确保有核显或第二显卡。\n";
             if (systemInstalled)
@@ -864,19 +964,101 @@ namespace Cmp30HxAllInOne
             bw.RunWorkerAsync();
         }
 
+        private void OnPickVbiosFile()
+        {
+            if (_busy || _statusBusy) return;
+            string path;
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = "选择 GPU-Z 导出的 VBIOS 文件";
+                dlg.Filter = "GPU-Z VBIOS 导出文件 (*.rom;*.bin)|*.rom;*.bin|所有文件 (*.*)|*.*";
+                dlg.CheckFileExists = true;
+                dlg.Multiselect = false;
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                path = dlg.FileName;
+            }
+            AppendLog("正在校验 VBIOS 文件: " + path);
+            VbiosFileCheck check = VbiosSource.CheckFile(path);
+            if (!check.Success)
+            {
+                AppendLog("VBIOS 文件校验失败: " + check.Error);
+                MessageBox.Show(this,
+                    "VBIOS 文件校验失败：\n\n" + check.Error +
+                    "\n\n请确认在 GPU-Z 中选择了 NVIDIA CMP 30HX 并保存了完整的 BIOS 镜像（.rom/.bin）。",
+                    "VBIOS 文件校验失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            _vbiosFilePath = path;
+            _vbiosFileCheck = check;
+            rdoVbiosFile.Checked = true;
+            UpdateVbiosUi();
+            lblAction.ForeColor = ColGreen;
+            lblAction.Text = "已选择 VBIOS 文件: " + Path.GetFileName(path) + "；部署/U 盘构建将使用该文件。";
+            AppendLog("VBIOS 文件校验通过: " + Path.GetFileName(path) + " (" + check.RawLength + " B), sha256=" +
+                      check.RawSha256 + " ; " + check.Summary);
+            MessageBox.Show(this,
+                "VBIOS 文件校验通过。\n\n" +
+                "文件: " + path + "\n" +
+                "大小: " + check.RawLength + " B\n" +
+                "原始 SHA-256: " + check.RawSha256 + "\n\n" +
+                check.NormalizeDetail + "\n" +
+                check.FwsecDetail + "\n" +
+                "显示覆盖输出 SHA-256: " + check.OverrideSha256 + "\n\n" +
+                "后续系统部署或 U 盘构建将使用该文件，不再通过 NVAPI 读取当前 VBIOS。",
+                "VBIOS 文件校验通过", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void OnRunGpuZExtract()
+        {
+            if (_busy || _statusBusy) return;
+            try
+            {
+                string gz = GpuZTool.EnsureExecutable();
+                string instructions =
+                    "使用内置 TechPowerUp GPU-Z 提取 VBIOS：\n\n" +
+                    "1. 点击“确定”后将启动内置 GPU-Z。\n" +
+                    "2. 在 GPU-Z 底部/显卡选择处确认选中 NVIDIA CMP 30HX（如有多张显卡）。\n" +
+                    "3. 点击右上角相机图标（Save BIOS / 保存 BIOS 镜像）。\n" +
+                    "4. 保存为 .rom/.bin 到任意目录（例如桌面），关闭 GPU-Z。\n" +
+                    "5. 回到本工具点击“选择 .rom 文件...”，选中刚保存的文件。\n\n" +
+                    "注意：GPU-Z 没有可用的自动保存命令行；本工具只启动它，不会自动点击其界面，也不会刷写或修改 VBIOS。\n" +
+                    "GPU-Z 保存的是当前运行的 VBIOS 镜像；若本机已加载显示覆盖，导出的是覆盖镜像，工具会按幂等方式重建。";
+                if (MessageBox.Show(this, instructions, "GPU-Z 提取 VBIOS",
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK)
+                    return;
+                bool running = Process.GetProcessesByName("GPU-Z").Length > 0;
+                if (!running)
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo();
+                    psi.FileName = gz;
+                    psi.WorkingDirectory = Path.GetDirectoryName(gz);
+                    psi.UseShellExecute = true;
+                    Process.Start(psi);
+                    AppendLog("已启动内置 GPU-Z（" + gz + "）。请在 GPU-Z 中选择 CMP 30HX 并 Save BIOS 保存 .rom，然后点击“选择 .rom 文件...”。");
+                }
+                else
+                {
+                    AppendLog("检测到 GPU-Z 已在运行；请在其中选择 CMP 30HX 并 Save BIOS 保存 .rom，然后点击“选择 .rom 文件...”。");
+                }
+                lblAction.ForeColor = ColAccent;
+                lblAction.Text = "在 GPU-Z 中保存 VBIOS 后，点击“选择 .rom 文件...”继续。";
+            }
+            catch (Exception ex)
+            {
+                AppendLog("无法启动内置 GPU-Z: " + ex.Message);
+                MessageBox.Show(this, "无法启动内置 GPU-Z：" + ex.Message,
+                    "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
         private void OnOpenGpuZ()
         {
             try
             {
-                if (!File.Exists(AppPaths.GpuZExe))
-                {
-                    MessageBox.Show(this, "GPU-Z 尚未释放。请先点击“一键解锁并安装”部署一次。\n\n" + AppPaths.GpuZExe,
-                        "CMP 30HX", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
+                string gz = File.Exists(AppPaths.GpuZExe) ? AppPaths.GpuZExe : GpuZTool.EnsureExecutable();
                 ProcessStartInfo psi = new ProcessStartInfo();
-                psi.FileName = AppPaths.GpuZExe;
-                psi.WorkingDirectory = AppPaths.InstallDir;
+                psi.FileName = gz;
+                psi.WorkingDirectory = Path.GetDirectoryName(gz);
                 psi.UseShellExecute = true;
                 Process.Start(psi);
             }
